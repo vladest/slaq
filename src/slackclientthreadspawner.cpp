@@ -601,28 +601,43 @@ void SlackClientThreadSpawner::onMessageReceived(Message *message)
         _chatsModel->touchChat(chat->id, message->time);
     }
 
-    //qDebug() << "message" << message->text << checkForPersonal(message->text, _slackClient->teamInfo()->selfUser());
-    if (chat != nullptr && !chat->id.isEmpty() && message->time > chat->lastRead()) {
-        if (checkForPersonal(message->text, _slackClient->teamInfo()->selfUser())) {
-            chat->unreadCountPersonal++;
-        }
-        if (message->subtype != "message_changed") {
+    const bool isSelfMessage = !message->user_id.isEmpty()
+                               && message->user_id == _slackClient->teamInfo()->selfId();
+    if (chat != nullptr && !chat->id.isEmpty()) {
+        if (isSelfMessage) {
+            if (message->time > chat->lastRead()) {
+                chat->hasUnreads = false;
+                chat->unreadCount = 0;
+                chat->unreadCountDisplay = 0;
+                chat->unreadCountPersonal = 0;
+                chat->setLastReadData(message->ts);
+                _chatsModel->chatChanged(chat);
+                emit channelCountersUpdated(_slackClient->teamInfo()->teamId(), chat->id,
+                                            chat->unreadCountDisplay, chat->unreadCountPersonal);
+            }
+        } else if (message->time > chat->lastRead()
+                   && message->subtype != QLatin1String("message_changed")
+                   && message->subtype != QLatin1String("message_deleted")) {
+            chat->hasUnreads = true;
+            chat->unreadCount++;
             chat->unreadCountDisplay++;
+            if (chat->type == ChatsModel::Conversation
+                || checkForPersonal(message->text, _slackClient->teamInfo()->selfUser())) {
+                chat->unreadCountPersonal++;
+            }
             qDebug() << __PRETTY_FUNCTION__ << "unread counter" << chat->unreadCountDisplay << message->subtype;
             _chatsModel->chatChanged(chat);
             emit channelCountersUpdated(_slackClient->teamInfo()->teamId(), chat->id,
                                         chat->unreadCountDisplay, chat->unreadCountPersonal);
         }
-    } else {
-        if (!message->channel_id.isEmpty()) {
-            qWarning() << __PRETTY_FUNCTION__ << "Chat for channel ID" << message->channel_id << "not found";
-            _chatsModel->increaseUnreadsInNull(message->channel_id,
-                                               checkForPersonal(message->text, _slackClient->teamInfo()->selfUser()));
-            emit channelCountersUpdated(_slackClient->teamInfo()->teamId(),
-                                        message->channel_id,
-                                        _chatsModel->unreadsInNullChannel(message->channel_id, false),
-                                        _chatsModel->unreadsInNullChannel(message->channel_id, true));
-        }
+    } else if (chat == nullptr && !message->channel_id.isEmpty()) {
+        qWarning() << __PRETTY_FUNCTION__ << "Chat for channel ID" << message->channel_id << "not found";
+        _chatsModel->increaseUnreadsInNull(message->channel_id,
+                                           checkForPersonal(message->text, _slackClient->teamInfo()->selfUser()));
+        emit channelCountersUpdated(_slackClient->teamInfo()->teamId(),
+                                    message->channel_id,
+                                    _chatsModel->unreadsInNullChannel(message->channel_id, false),
+                                    _chatsModel->unreadsInNullChannel(message->channel_id, true));
     }
     MessageListModel *messages = _chatsModel->messages(message->channel_id);
     if (messages != nullptr) {

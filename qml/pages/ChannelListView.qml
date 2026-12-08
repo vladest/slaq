@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
+import QtQuick.Layouts
 
 import ".."
 import "../components"
@@ -96,10 +97,52 @@ ListView {
         text: model.Name
         hoverEnabled: true
         highlighted: teamRoot.currentChannelId === model.Id
+        readonly property bool hasUnread: model.HasUnreads || model.UnreadCountDisplay > 0 || model.UnreadCount > 0 || model.UnreadCountPersonal > 0
+        readonly property int badgeCount: model.Type === ChatsModel.Conversation
+                                          ? Math.max(model.UnreadCountDisplay, model.UnreadCountPersonal, model.UnreadCount)
+                                          : model.UnreadCountPersonal
         spacing: Theme.paddingSmall
-        icon.color: "transparent"
-        icon.source: model.PresenceIcon
         swipe.enabled: true
+        contentItem: RowLayout {
+            spacing: Theme.paddingSmall
+
+            Image {
+                source: model.PresenceIcon
+                Layout.preferredWidth: 18
+                Layout.preferredHeight: 18
+                sourceSize: Qt.size(18, 18)
+                fillMode: Image.PreserveAspectFit
+                Layout.alignment: Qt.AlignVCenter
+            }
+
+            Label {
+                text: model.Name
+                elide: Text.ElideRight
+                Layout.fillWidth: true
+                Layout.alignment: Qt.AlignVCenter
+                font.bold: delegate.hasUnread
+                font.weight: delegate.hasUnread ? Font.Bold : Font.Normal
+                opacity: (delegate.hasUnread || delegate.highlighted) ? 1.0 : 0.78
+            }
+
+            Rectangle {
+                visible: delegate.badgeCount > 0
+                Layout.alignment: Qt.AlignVCenter
+                Layout.preferredHeight: 18
+                Layout.preferredWidth: Math.max(22, unreadBadgeText.implicitWidth + 10)
+                radius: height / 2
+                color: "#e01e5a"
+
+                Label {
+                    id: unreadBadgeText
+                    anchors.centerIn: parent
+                    color: "#ffffff"
+                    font.pixelSize: 11
+                    font.bold: true
+                    text: delegate.badgeCount > 99 ? "99+" : delegate.badgeCount
+                }
+            }
+        }
         swipe.right: EmojiRoundButton {
             id: leaveLabel
             text: "⤿"
@@ -130,23 +173,6 @@ ListView {
 
             background: Rectangle {
                 color: deleteLabel.SwipeDelegate.pressed ? Qt.darker("tomato", 1.1) : "tomato"
-            }
-        }
-
-        Rectangle {
-            y: parent.height / 3
-            x: Theme.paddingSmall
-            implicitWidth: parent.height/3
-            implicitHeight: parent.height/3
-
-            radius: height/2
-            color: model.Type === ChatsModel.Channel ? "green" : "red"
-            visible: model.UnreadCountDisplay > 0
-            Text {
-                anchors.centerIn: parent
-                color: palette.base
-                font.pixelSize: parent.height/1.5
-                text: model.UnreadCountDisplay
             }
         }
 

@@ -431,13 +431,49 @@ int MessageListModel::countUnread(quint64 lastRead)
         return 0;
     }
     QMutexLocker locker(&m_modelMutex);
-    for (int i = 0; i < m_messages.count(); i++) {
-        //qDebug() << "comparing" << i << m_messages.at(i)->time << lastRead;
-        if (m_messages.at(i)->time == lastRead) {
-            return i;
+    int unread = 0;
+    for (int i = 0; i < m_messages.count(); ++i) {
+        const Message *msg = m_messages.at(i);
+        if (msg == nullptr) {
+            continue;
+        }
+        if (msg->time > lastRead) {
+            ++unread;
+        } else {
+            break;
         }
     }
-    return 0;
+    return unread;
+}
+
+int MessageListModel::firstUnreadRow(const QString &lastReadTs) const
+{
+    if (lastReadTs.isEmpty() || lastReadTs == QLatin1String("0000000000.000000") || m_isThreadModel) {
+        return -1;
+    }
+    const quint64 lastRead = slackTsToInternalTs(lastReadTs);
+    if (lastRead == 0) {
+        return -1;
+    }
+    QMutexLocker locker(&m_modelMutex);
+    if (m_messages.isEmpty()) {
+        return -1;
+    }
+    // m_messages is ordered newest-first (index 0 at the bottom in ListView.BottomToTop).
+    // Walk upward from newest to find the chronologically oldest unread message.
+    int firstUnread = -1;
+    for (int i = 0; i < m_messages.count(); ++i) {
+        const Message *msg = m_messages.at(i);
+        if (msg == nullptr) {
+            continue;
+        }
+        if (msg->time > lastRead) {
+            firstUnread = i;
+        } else {
+            break;
+        }
+    }
+    return firstUnread;
 }
 
 void MessageListModel::usersModelChanged(const QModelIndex &topLeft, const QModelIndex &bottomRight, const QVector<int> &roles)

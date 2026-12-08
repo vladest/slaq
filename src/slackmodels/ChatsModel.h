@@ -31,6 +31,7 @@ public:
         UnreadCount,
         UnreadCountDisplay,
         UnreadCountPersonal,
+        HasUnreads,
         MembersModel,
         MessagesModel,
         Presence,
@@ -111,6 +112,7 @@ class Chat: public QObject
     Q_PROPERTY(QString lastReadTs READ lastReadTs NOTIFY lastReadTsChanged)
     Q_PROPERTY(int unreadCount MEMBER unreadCount)
     Q_PROPERTY(int unreadCountDisplay MEMBER unreadCountDisplay)
+    Q_PROPERTY(bool hasUnreads MEMBER hasUnreads)
     Q_PROPERTY(bool isOpen MEMBER isOpen)
     Q_PROPERTY(bool isPrivate MEMBER isPrivate CONSTANT)
     Q_PROPERTY(bool isGeneral MEMBER isGeneral CONSTANT)
@@ -139,6 +141,7 @@ public:
     int unreadCount = 0;
     int unreadCountDisplay = 0;
     int unreadCountPersonal = 0; //used for broadcast or personal messages on channel
+    bool hasUnreads = false;
     QPointer<UsersModel> membersModel;
     QPointer<MessageListModel> messagesModel;
 
@@ -160,5 +163,5 @@ signals:
 
 private:
     QString m_lastReadTs;
-    quint64 m_lastRead;
+    quint64 m_lastRead { 0 };
 };

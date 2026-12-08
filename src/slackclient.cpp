@@ -216,6 +216,9 @@ void SlackTeamClient::handleStreamStart()
 
     qDebug() << "Stream started";
     setState(ClientStates::CONNECTED);
+    if (m_status == INITED) {
+        requestClientCounts();
+    }
     emit connected(m_teamInfo.teamId());
 }
 
@@ -447,20 +450,30 @@ void SlackTeamClient::parseChannelMarkUpdate(const QJsonObject& message)
         qWarning() << __PRETTY_FUNCTION__ << "Chat for channel ID" << channelId << "not found";
         return;
     }
-    int unreadCountDisplay = message.value(QStringLiteral("unread_count_display")).toInt();
-    int unreadCount = message.value(QStringLiteral("unread_count")).toInt();
-    const QString& lastReadTs = message.value(QStringLiteral("ts")).toString();
-    const quint64 lastRead = slackTsToInternalTs(lastReadTs);
-    if (unreadCount != chat->unreadCount || unreadCountDisplay != chat->unreadCountDisplay
-            || lastReadTs != chat->lastReadTs()) {
-        qDebug() << __PRETTY_FUNCTION__ << "unread counter" << unreadCountDisplay;
-        chat->unreadCountDisplay = unreadCountDisplay;
-        chat->unreadCountPersonal = 0;
-        //TODO: do we really need to set lastRead here?
-//        chat->setLastRead(lastRead);
-//        chat->setLastReadTs(lastReadTs);
-        emit channelUpdated(chat);
-    }
+    const int unreadCountDisplay = message.value(QStringLiteral("unread_count_display")).toInt(0);
+    const int unreadCount = message.value(QStringLiteral("unread_count")).toInt(0);
+    const QString lastReadTs = message.value(QStringLiteral("ts")).toString();
+    QPointer<SlackTeamClient> self(this);
+    QPointer<Chat> chatPtr(chat);
+    QMetaObject::invokeMethod(qApp, [self, chatPtr, unreadCountDisplay, unreadCount, lastReadTs] {
+        if (!self || !chatPtr) {
+            return;
+        }
+        const bool hasUnreads = (unreadCountDisplay > 0 || unreadCount > 0);
+        const bool tsChanged = !lastReadTs.isEmpty() && lastReadTs != chatPtr->lastReadTs();
+        if (unreadCount != chatPtr->unreadCount || unreadCountDisplay != chatPtr->unreadCountDisplay
+                || hasUnreads != chatPtr->hasUnreads || tsChanged) {
+            qDebug() << __PRETTY_FUNCTION__ << "unread counter" << unreadCountDisplay;
+            chatPtr->unreadCount = unreadCount;
+            chatPtr->unreadCountDisplay = unreadCountDisplay;
+            chatPtr->unreadCountPersonal = hasUnreads ? qMin(chatPtr->unreadCountPersonal, unreadCountDisplay) : 0;
+            chatPtr->hasUnreads = hasUnreads;
+            if (tsChanged) {
+                chatPtr->setLastReadData(lastReadTs);
+            }
+            emit self->channelUpdated(chatPtr.data());
+        }
+    }, Qt::QueuedConnection);
 }
 
 //TODO: investigate the following type
@@ -1392,6 +1405,15 @@ void SlackTeamClient::requestChannelsInfo(const QString &channelId)
     connect(reply, &QNetworkReply::finished, this, &SlackTeamClient::handleChannelsInfoReply);
 }
 
+void SlackTeamClient::requestClientCounts()
+{
+    QMap<QString, QString> params;
+    params.insert(QStringLiteral("thread_counts_by_channel"), QStringLiteral("false"));
+    params.insert(QStringLiteral("org_wide_aware"), QStringLiteral("true"));
+    QNetworkReply *reply = executePost(QStringLiteral("client.counts"), params);
+    connect(reply, &QNetworkReply::finished, this, &SlackTeamClient::handleClientCountsReply);
+}
+
 void SlackTeamClient::requestConversationInfo(const QString &channelId)
 {
     QMap<QString, QString> params;
@@ -1761,8 +1783,10 @@ void SlackTeamClient::markChannel(ChatsModel::ChatType type, const QString& chan
     DEBUG_BLOCK;
 
     QString ts;
+    QPointer<Chat> chatPtr;
     if (ChatsModel *chats = m_teamInfo.chats()) {
         if (Chat *chat = chats->chat(channelId)) {
+            chatPtr = chat;
             if (chat->messagesModel) {
                 ts = chat->messagesModel->latestMessageTs();
             }
@@ -1774,6 +1798,28 @@ void SlackTeamClient::markChannel(ChatsModel::ChatType type, const QString& chan
     if (ts.isEmpty()) {
         qDebug() << "Skipping conversations.mark for" << channelId << "- no message timestamp available yet";
         return;
+    }
+
+    if (chatPtr) {
+        QPointer<SlackTeamClient> self(this);
+        QMetaObject::invokeMethod(qApp, [self, chatPtr, ts] {
+            if (!self || !chatPtr) {
+                return;
+            }
+            const bool hadUnreads = chatPtr->hasUnreads || chatPtr->unreadCount > 0
+                                    || chatPtr->unreadCountDisplay > 0 || chatPtr->unreadCountPersonal > 0;
+            const bool tsChanged = (ts != chatPtr->lastReadTs());
+            chatPtr->hasUnreads = false;
+            chatPtr->unreadCount = 0;
+            chatPtr->unreadCountDisplay = 0;
+            chatPtr->unreadCountPersonal = 0;
+            if (tsChanged) {
+                chatPtr->setLastReadData(ts);
+            }
+            if (hadUnreads || tsChanged) {
+                emit self->channelUpdated(chatPtr.data());
+            }
+        }, Qt::QueuedConnection);
     }
 
     QMap<QString, QString> params;
@@ -1950,9 +1996,12 @@ void SlackTeamClient::handleConversationsListReply()
 
     if (!cursor.isEmpty()) {
         requestConversationsList(cursor, usedUserConversations, browseOnly);
-    } else if (!browseOnly && m_status != INITED) {
-        m_status = INITED;
-        emit initSuccess(m_teamInfo.teamId());
+    } else if (!browseOnly) {
+        requestClientCounts();
+        if (m_status != INITED) {
+            m_status = INITED;
+            emit initSuccess(m_teamInfo.teamId());
+        }
     }
 }
 
@@ -2043,10 +2092,134 @@ void SlackTeamClient::handleChannelsInfoReply()
             }
             chatPtr->unreadCountDisplay = unreadDisplay;
             chatPtr->unreadCount = unreadCount;
+            chatPtr->hasUnreads = (unreadDisplay > 0 || unreadCount > 0 || chatPtr->unreadCountPersonal > 0);
             chatPtr->setLastReadData(lastRead);
             emit self->channelUpdated(chatPtr.data());
         });
     }
+}
+
+void SlackTeamClient::handleClientCountsReply()
+{
+    QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender());
+    if (reply == nullptr) {
+        return;
+    }
+    QJsonObject data = getResult(reply);
+    reply->deleteLater();
+    if (isError(data)) {
+        qDebug() << "client.counts unavailable:" << data.value(QStringLiteral("error")).toString();
+        return;
+    }
+
+    struct ChannelCountInfo {
+        QString id;
+        QString lastRead;
+        QString latest;
+        bool hasUnreads { false };
+        int mentionCount { 0 };
+        int dmCount { 0 };
+        bool isIm { false };
+    };
+
+    QVector<ChannelCountInfo> entries;
+    auto collectArray = [&entries](const QJsonArray &arr, bool isIm) {
+        entries.reserve(entries.size() + arr.size());
+        for (const QJsonValue &val : arr) {
+            const QJsonObject obj = val.toObject();
+            const QString id = obj.value(QStringLiteral("id")).toString();
+            if (id.isEmpty()) {
+                continue;
+            }
+            ChannelCountInfo info;
+            info.id = id;
+            info.lastRead = obj.value(QStringLiteral("last_read")).toString();
+            info.latest = obj.value(QStringLiteral("latest")).toString();
+            if (info.latest.isEmpty()) {
+                info.latest = obj.value(QStringLiteral("updated")).toString();
+            }
+            info.hasUnreads = obj.value(QStringLiteral("has_unreads")).toBool(false);
+            info.mentionCount = obj.value(QStringLiteral("mention_count")).toInt(0);
+            info.dmCount = obj.value(QStringLiteral("dm_count")).toInt(0);
+            info.isIm = isIm;
+            entries.append(info);
+        }
+    };
+
+    collectArray(data.value(QStringLiteral("channels")).toArray(), false);
+    collectArray(data.value(QStringLiteral("mpims")).toArray(), false);
+    collectArray(data.value(QStringLiteral("ims")).toArray(), true);
+
+    if (entries.isEmpty()) {
+        return;
+    }
+
+    QPointer<SlackTeamClient> self(this);
+    QMetaObject::invokeMethod(qApp, [self, entries = std::move(entries)] {
+        if (!self) {
+            return;
+        }
+        ChatsModel *chats = self->m_teamInfo.chats();
+        if (chats == nullptr) {
+            return;
+        }
+        bool anyOrderChanged = false;
+        for (const ChannelCountInfo &info : entries) {
+            Chat *chat = chats->chat(info.id);
+            if (chat == nullptr) {
+                continue;
+            }
+            bool changed = false;
+            if (!info.lastRead.isEmpty() && info.lastRead != QLatin1String("0000000000.000000")
+                && info.lastRead != chat->lastReadTs()) {
+                chat->setLastReadData(info.lastRead);
+                changed = true;
+            }
+            if (!info.latest.isEmpty()) {
+                const quint64 latestInternal = slackTsToInternalTs(info.latest);
+                if (latestInternal > chat->lastUpdated) {
+                    chat->lastUpdated = latestInternal;
+                    anyOrderChanged = true;
+                    changed = true;
+                }
+            }
+            if (info.isIm) {
+                const int dmUnreads = info.dmCount > 0 ? info.dmCount : info.mentionCount;
+                const bool hasUnreads = info.hasUnreads || dmUnreads > 0;
+                if (chat->hasUnreads != hasUnreads || chat->unreadCountDisplay != dmUnreads
+                    || chat->unreadCountPersonal != dmUnreads || chat->unreadCount != dmUnreads) {
+                    chat->hasUnreads = hasUnreads;
+                    chat->unreadCountDisplay = dmUnreads;
+                    chat->unreadCount = dmUnreads;
+                    chat->unreadCountPersonal = dmUnreads;
+                    changed = true;
+                }
+            } else {
+                const int countHint = qMax(info.mentionCount, info.dmCount);
+                const bool hasUnreads = info.hasUnreads || countHint > 0;
+                const int newDisplay = countHint > 0
+                                           ? qMax(chat->unreadCountDisplay, countHint)
+                                           : (hasUnreads ? chat->unreadCountDisplay : 0);
+                const int newCount = countHint > 0
+                                         ? qMax(chat->unreadCount, countHint)
+                                         : (hasUnreads ? chat->unreadCount : 0);
+                if (chat->hasUnreads != hasUnreads || chat->unreadCountPersonal != countHint
+                    || chat->unreadCountDisplay != newDisplay || chat->unreadCount != newCount) {
+                    chat->hasUnreads = hasUnreads;
+                    chat->unreadCountPersonal = countHint;
+                    chat->unreadCountDisplay = newDisplay;
+                    chat->unreadCount = newCount;
+                    changed = true;
+                }
+            }
+            if (changed) {
+                chats->chatChanged(chat);
+            }
+        }
+        if (anyOrderChanged) {
+            chats->sortChats();
+        }
+    }, Qt::QueuedConnection);
 }
 
 void SlackTeamClient::doPresenceRequest()

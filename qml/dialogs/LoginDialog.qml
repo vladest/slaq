@@ -19,6 +19,7 @@ LazyLoadDialog {
         title: qsTr("Sign in to Slack")
 
         property bool showOAuthConfig: SlackOAuth.clientId.length === 0
+        property bool showManualSession: !SlackOAuth.embeddedLoginAvailable
         property bool showTokenHelp: false
         readonly property string devToolsSnippet:
             "(() => { const m = Object.values(localStorage).join('\\n').match(/xoxc-[a-zA-Z0-9-]+/); return m ? m[0] : (window.boot_data?.api_token || 'Not in localStorage on this page: open https://app.slack.com/client or use DevTools -> Network -> filter api/ -> Payload -> token'); })()"
@@ -65,7 +66,18 @@ LazyLoadDialog {
 
         footer: DialogButtonBox {
             Button {
-                visible: loginTabs.currentIndex === 0
+                visible: loginTabs.currentIndex === 0 && SlackOAuth.embeddedLoginAvailable && !loginDialog.showManualSession
+                text: SlackOAuth.authenticating ? qsTr("Signing in...") : qsTr("Sign in with Slack")
+                highlighted: true
+                enabled: !SlackOAuth.authenticating
+                DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
+                onClicked: {
+                    SlackOAuth.startEmbeddedLogin(workspaceDomainField.text)
+                }
+            }
+
+            Button {
+                visible: loginTabs.currentIndex === 0 && (!SlackOAuth.embeddedLoginAvailable || loginDialog.showManualSession)
                 text: SlackOAuth.authenticating ? qsTr("Verifying session...") : qsTr("Sign In")
                 enabled: !SlackOAuth.authenticating && sessionTokenField.text.trim().length > 0
                 DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
@@ -247,83 +259,148 @@ LazyLoadDialog {
                         width: parent.width - Theme.paddingMedium
                         spacing: Theme.paddingMedium
 
-                        Label {
+                        // Embedded Browser 1-Click Sign-In Card
+                        GroupBox {
                             Layout.fillWidth: true
-                            wrapMode: Text.Wrap
-                            text: qsTr("Works with any Slack workspace domain (including SSO/SAML, Okta, Google/Apple login, 2FA, and Enterprise Grid) without needing OpenID or a custom Slack App.\n" +
-                                       "1. Enter your workspace domain above and click \"Open in Browser\" to sign in.\n" +
-                                       "2. Paste your workspace session token (xoxc-...) and 'd' cookie (xoxd-...) below, or paste a user token (xoxp-...).")
-                        }
+                            visible: SlackOAuth.embeddedLoginAvailable
+                            title: qsTr("Embedded Browser Sign-In (%1)").arg(SlackOAuth.embeddedLoginBackend)
 
-                        Label {
-                            text: qsTr("Slack Token (xoxc-... or xoxp-...):")
-                            font.bold: true
-                        }
+                            ColumnLayout {
+                                anchors.fill: parent
+                                spacing: Theme.paddingMedium
 
-                        TextField {
-                            id: sessionTokenField
-                            Layout.fillWidth: true
-                            enabled: !SlackOAuth.authenticating
-                            echoMode: TextInput.Password
-                            placeholderText: qsTr("xoxc-... (browser session token) or xoxp-... (user token)")
-                        }
+                                Label {
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.Wrap
+                                    text: qsTr("Sign in directly inside Slaq without DevTools or a Slack App. Supports Email, Google/Apple SSO, Okta, SAML, 2FA, and Enterprise Grid. Enter your workspace domain above (or leave it blank to pick a workspace after signing in).")
+                                }
 
-                        Label {
-                            text: qsTr("Session 'd' Cookie (required for xoxc-... tokens):")
-                            font.bold: true
-                        }
-
-                        TextField {
-                            id: sessionCookieField
-                            Layout.fillWidth: true
-                            enabled: !SlackOAuth.authenticating
-                            echoMode: TextInput.Password
-                            placeholderText: qsTr("xoxd-... (from browser cookies for .slack.com)")
-                            onAccepted: {
-                                if (!SlackOAuth.authenticating && sessionTokenField.text.trim().length > 0) {
-                                    SlackClient.signInWithSessionToken(
-                                        sessionTokenField.text,
-                                        sessionCookieField.text,
-                                        workspaceDomainField.text)
+                                Button {
+                                    Layout.fillWidth: true
+                                    implicitHeight: 40
+                                    highlighted: true
+                                    enabled: !SlackOAuth.authenticating
+                                    text: SlackOAuth.authenticating
+                                          ? qsTr("Waiting for embedded sign-in...")
+                                          : qsTr("Sign in with Slack")
+                                    onClicked: {
+                                        SlackOAuth.startEmbeddedLogin(workspaceDomainField.text)
+                                    }
                                 }
                             }
                         }
 
                         ToolButton {
                             Layout.fillWidth: true
-                            text: (loginDialog.showTokenHelp ? "▾ " : "▸ ") + qsTr("How to get xoxc- token & 'd' cookie from your browser")
-                            onClicked: loginDialog.showTokenHelp = !loginDialog.showTokenHelp
+                            visible: SlackOAuth.embeddedLoginAvailable
+                            text: (loginDialog.showManualSession ? "▾ " : "▸ ") + qsTr("Advanced: manual token / cURL sign-in")
+                            onClicked: loginDialog.showManualSession = !loginDialog.showManualSession
                         }
 
-                        GroupBox {
+                        ColumnLayout {
                             Layout.fillWidth: true
-                            visible: loginDialog.showTokenHelp
+                            visible: loginDialog.showManualSession
+                            spacing: Theme.paddingMedium
 
-                            ColumnLayout {
-                                anchors.fill: parent
+                            Label {
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                font.pixelSize: Theme.fontSizeSmall
+                                text: qsTr("Fallback if you prefer signing in via your external browser: paste a \"Copy as cURL\" request from DevTools Network tab, or paste your xoxc- token and 'd' cookie below.")
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
                                 spacing: Theme.paddingSmall
 
-                                Label {
+                                TextField {
+                                    id: curlPasteField
                                     Layout.fillWidth: true
-                                    wrapMode: Text.Wrap
-                                    font.pixelSize: Theme.fontSizeSmall
-                                    text: qsTr("Make sure Slack is open in the browser on https://app.slack.com/client/... (click \"Use Slack in your browser\" if prompted), then open DevTools (F12):\n" +
-                                               "• Token (xoxc-...): In the Network tab, filter by \"api/\", reload (Ctrl+R), click any request (e.g. client.boot), and copy \"token\" from Payload (Form Data) or Authorization header. Or run the safe Console snippet below:\n" +
-                                               "• Cookie (xoxd-...): In Application (Chrome) or Storage (Firefox) → Cookies → https://app.slack.com, copy the value of cookie 'd'.")
+                                    enabled: !SlackOAuth.authenticating
+                                    placeholderText: qsTr("Paste \"Copy as cURL\" from DevTools Network tab...")
                                 }
 
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    TextField {
-                                        Layout.fillWidth: true
-                                        readOnly: true
-                                        selectByMouse: true
-                                        font.pixelSize: Theme.fontSizeSmall
-                                        text: loginDialog.devToolsSnippet
+                                Button {
+                                    text: qsTr("Import cURL")
+                                    enabled: !SlackOAuth.authenticating && curlPasteField.text.trim().length > 0
+                                    onClicked: {
+                                        if (SlackOAuth.signInWithCurl(curlPasteField.text, workspaceDomainField.text)) {
+                                            curlPasteField.text = ""
+                                        }
                                     }
-                                    Button {
-                                        text: qsTr("Copy")
-                                        onClicked: loginDialog.copyToClipboard(loginDialog.devToolsSnippet)
+                                }
+                            }
+
+                            Label {
+                                text: qsTr("Slack Token (xoxc-... or xoxp-...):")
+                                font.bold: true
+                            }
+
+                            TextField {
+                                id: sessionTokenField
+                                Layout.fillWidth: true
+                                enabled: !SlackOAuth.authenticating
+                                echoMode: TextInput.Password
+                                placeholderText: qsTr("xoxc-... (browser session token) or xoxp-... (user token)")
+                            }
+
+                            Label {
+                                text: qsTr("Session 'd' Cookie (required for xoxc-... tokens):")
+                                font.bold: true
+                            }
+
+                            TextField {
+                                id: sessionCookieField
+                                Layout.fillWidth: true
+                                enabled: !SlackOAuth.authenticating
+                                echoMode: TextInput.Password
+                                placeholderText: qsTr("xoxd-... (from browser cookies for .slack.com)")
+                                onAccepted: {
+                                    if (!SlackOAuth.authenticating && sessionTokenField.text.trim().length > 0) {
+                                        SlackClient.signInWithSessionToken(
+                                            sessionTokenField.text,
+                                            sessionCookieField.text,
+                                            workspaceDomainField.text)
+                                    }
+                                }
+                            }
+
+                            ToolButton {
+                                Layout.fillWidth: true
+                                text: (loginDialog.showTokenHelp ? "▾ " : "▸ ") + qsTr("How to get xoxc- token & 'd' cookie from your browser")
+                                onClicked: loginDialog.showTokenHelp = !loginDialog.showTokenHelp
+                            }
+
+                            GroupBox {
+                                Layout.fillWidth: true
+                                visible: loginDialog.showTokenHelp
+
+                                ColumnLayout {
+                                    anchors.fill: parent
+                                    spacing: Theme.paddingSmall
+
+                                    Label {
+                                        Layout.fillWidth: true
+                                        wrapMode: Text.Wrap
+                                        font.pixelSize: Theme.fontSizeSmall
+                                        text: qsTr("Make sure Slack is open in the browser on https://app.slack.com/client/... (click \"Use Slack in your browser\" if prompted), then open DevTools (F12):\n" +
+                                                   "• Easiest: In the Network tab, right-click any api/ request → Copy as cURL, and paste it into \"Import cURL\" above.\n" +
+                                                   "• Or manually copy 'token' (xoxc-...) and cookie 'd' (xoxd-...) from Application/Storage → Cookies.")
+                                    }
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        TextField {
+                                            Layout.fillWidth: true
+                                            readOnly: true
+                                            selectByMouse: true
+                                            font.pixelSize: Theme.fontSizeSmall
+                                            text: loginDialog.devToolsSnippet
+                                        }
+                                        Button {
+                                            text: qsTr("Copy")
+                                            onClicked: loginDialog.copyToClipboard(loginDialog.devToolsSnippet)
+                                        }
                                     }
                                 }
                             }

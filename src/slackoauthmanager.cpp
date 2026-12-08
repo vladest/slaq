@@ -1,5 +1,6 @@
 #include "slackoauthmanager.h"
 #include "slacksecurity.h"
+#include "embeddedlogin/slackembeddedlogin.h"
 
 #include <QDebug>
 #include <QDesktopServices>
@@ -153,6 +154,24 @@ SlackOAuthManager::SlackOAuthManager(QNetworkAccessManager *nam, QObject *parent
         m_ownsNam = true;
     }
     loadSettings();
+
+    m_embeddedLogin = new SlackEmbeddedLogin(this);
+    connect(m_embeddedLogin, &SlackEmbeddedLogin::credentialsCaptured,
+            this, [this](const QString &token, const QString &cookie, const QString &domain) {
+        setStatusMessage(tr("Session captured! Verifying with Slack..."));
+        signInWithSessionToken(token, cookie, domain.isEmpty() ? m_lastWorkspaceDomain : domain);
+    });
+    connect(m_embeddedLogin, &SlackEmbeddedLogin::cancelled,
+            this, [this]() {
+        setAuthenticating(false);
+        setStatusMessage(tr("Sign-in cancelled."));
+    });
+    connect(m_embeddedLogin, &SlackEmbeddedLogin::failed,
+            this, [this](const QString &errorMessage) {
+        setAuthenticating(false);
+        setStatusMessage(errorMessage);
+        emit authenticationFailed(tr("Embedded sign-in failed"), errorMessage);
+    });
 }
 
 SlackOAuthManager::~SlackOAuthManager()
@@ -724,6 +743,62 @@ void SlackOAuthManager::signInWithSessionToken(const QString &token,
     });
 }
 
+bool SlackOAuthManager::embeddedLoginAvailable() const
+{
+    return m_embeddedLogin != nullptr && m_embeddedLogin->isAvailable();
+}
+
+QString SlackOAuthManager::embeddedLoginBackend() const
+{
+    return m_embeddedLogin ? m_embeddedLogin->backendName() : QString();
+}
+
+void SlackOAuthManager::startEmbeddedLogin(const QString &workspaceDomain)
+{
+    cleanupFlow();
+
+    if (!embeddedLoginAvailable()) {
+        const QString msg = tr("Embedded browser login is not available in this build.");
+        setStatusMessage(msg);
+        emit authenticationFailed(tr("Embedded sign-in unavailable"), msg);
+        return;
+    }
+
+    const QString trimmed = workspaceDomain.trimmed();
+    if (!trimmed.isEmpty()) {
+        setLastWorkspaceDomain(trimmed);
+        saveSettings();
+    }
+
+    const QUrl targetUrl = trimmed.isEmpty()
+                               ? QUrl(QStringLiteral("https://slack.com/signin"))
+                               : buildWorkspaceUrl(trimmed);
+
+    setAuthenticating(true);
+    setStatusMessage(tr("Waiting for sign-in in embedded browser (%1)...").arg(embeddedLoginBackend()));
+    m_embeddedLogin->start(targetUrl, trimmed);
+}
+
+bool SlackOAuthManager::signInWithCurl(const QString &curlCommand, const QString &workspaceDomain)
+{
+    static const QRegularExpression tokenRe(QStringLiteral("\\b(xox[cpb]-[A-Za-z0-9-]+)\\b"));
+    static const QRegularExpression cookieRe(QStringLiteral("(?:^|[;\\s'\"])d=(xoxd-[A-Za-z0-9%_\\-=+./]+)"));
+
+    const QRegularExpressionMatch tokenMatch = tokenRe.match(curlCommand);
+    const QRegularExpressionMatch cookieMatch = cookieRe.match(curlCommand);
+
+    const QString token = tokenMatch.hasMatch() ? tokenMatch.captured(1) : QString();
+    const QString cookie = cookieMatch.hasMatch() ? cookieMatch.captured(1) : QString();
+
+    if (token.isEmpty()) {
+        setStatusMessage(tr("Could not find a Slack token (xoxc-/xoxp-) in the pasted cURL command."));
+        return false;
+    }
+
+    signInWithSessionToken(token, cookie, workspaceDomain);
+    return true;
+}
+
 void SlackOAuthManager::startSignIn(const QString &workspaceDomain)
 {
     cleanupFlow();
@@ -1060,6 +1135,10 @@ void SlackOAuthManager::onRequestFailed(QAbstractOAuth::Error error)
 
 void SlackOAuthManager::cleanupFlow()
 {
+    if (m_embeddedLogin && m_embeddedLogin->isRunning()) {
+        const QSignalBlocker blocker(m_embeddedLogin);
+        m_embeddedLogin->cancel();
+    }
     if (m_authTestReply) {
         m_authTestReply->abort();
         m_authTestReply->deleteLater();

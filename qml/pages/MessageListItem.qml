@@ -17,8 +17,12 @@ MouseArea {
     property bool emojiSelectorCalled: false
 
     property var messagesModel: model
-    // counts as same if previouse user is same and last message was within 3 minutes
-    readonly property bool sameuser: model.SameUser && model.TimeDiff < 180000
+    property int firstUnreadIndex: -1
+    readonly property bool showUnreadDivider: !isSearchResult && !isReplies
+                                              && firstUnreadIndex >= 0
+                                              && index === firstUnreadIndex
+    // counts as same if previous user is same and last message was within 3 minutes
+    readonly property bool sameuser: !showUnreadDivider && model.SameUser && model.TimeDiff < 180000
 
     property var messageInput
 
@@ -53,6 +57,31 @@ MouseArea {
         height: implicitHeight
         width: parent.width - Theme.paddingLarge * (Screen.devicePixelRatio > 90 ? 4 : 2) - 20
 
+        RowLayout {
+            id: unreadSeparator
+            visible: itemDelegate.showUnreadDivider
+            width: itemDelegate.width
+            height: visible ? implicitHeight : 0
+            spacing: Theme.paddingSmall
+
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 1
+                Layout.alignment: Qt.AlignVCenter
+                color: "#e01e5a"
+            }
+
+            Label {
+                text: qsTr("New")
+                color: "#e01e5a"
+                font.pixelSize: 12
+                font.weight: Font.DemiBold
+                topPadding: 4
+                bottomPadding: 4
+                rightPadding: Theme.paddingSmall
+            }
+        }
+
         Row {
             width: parent.width
             height: implicitHeight
@@ -75,24 +104,6 @@ MouseArea {
                 width: parent.width
                 spacing: 1
 
-                Row {
-                    width: parent.width - Theme.paddingMedium*2
-                    x: Theme.paddingMedium
-                    height: lrText.paintedHeight
-                    visible: channelRoot.channel.lastReadTs === model.SlackTimestamp && index > 0
-                    Text {
-                        id: lrText
-                        text: qsTr(" Last read ")
-                        color: "red"
-                    }
-                    Rectangle {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - lrText.paintedWidth - Theme.paddingMedium*2
-                        height: 2
-                        color: "darkred"
-                    }
-
-                }
                 Control {
                     topPadding: Theme.paddingLarge
                     width: parent.width - avatarImage.width - parent.spacing

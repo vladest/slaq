@@ -125,6 +125,8 @@ QVariant ChatsModel::data(const QModelIndex &index, int role) const
         return chat->unreadCountPersonal;
     case UnreadCount:
         return chat->unreadCount;
+    case HasUnreads:
+        return chat->hasUnreads || chat->unreadCountDisplay > 0 || chat->unreadCount > 0 || chat->unreadCountPersonal > 0;
     case Presence:
         if (!chat->membersModel->users().isEmpty()) {
             return chat->membersModel->users().first()->presence();
@@ -180,9 +182,11 @@ QHash<int, QByteArray> ChatsModel::roleNames() const
     names[IsOpen] = "IsOpen";
     names[IsGeneral] = "IsGeneral";
     names[LastRead] = "LastRead";
+    names[LastReadTs] = "LastReadTs";
     names[UnreadCount] = "UnreadCount";
     names[UnreadCountDisplay] = "UnreadCountDisplay";
     names[UnreadCountPersonal] = "UnreadCountPersonal";
+    names[HasUnreads] = "HasUnreads";
     names[MembersModel] = "MembersModel";
     names[MessagesModel] = "MessagesModel";
     names[Presence] = "Presence";
@@ -658,8 +662,20 @@ void Chat::setData(const QJsonObject &data, const ChatsModel::ChatType type_)
             lastUpdated = latestTs;
         }
     }
-    unreadCountDisplay = data.value(QStringLiteral("unread_count_display")).toInt();
-    unreadCount = data.value(QStringLiteral("unread_count")).toInt();
+    const QJsonValue unreadDispVal = data.value(QStringLiteral("unread_count_display"));
+    const QJsonValue unreadCntVal = data.value(QStringLiteral("unread_count"));
+    if (!unreadDispVal.isUndefined()) {
+        unreadCountDisplay = unreadDispVal.toInt();
+    }
+    if (!unreadCntVal.isUndefined()) {
+        unreadCount = unreadCntVal.toInt();
+    }
+    const QJsonValue hasUnreadsVal = data.value(QStringLiteral("has_unreads"));
+    if (!hasUnreadsVal.isUndefined()) {
+        hasUnreads = hasUnreadsVal.toBool(false);
+    } else if (!unreadDispVal.isUndefined() || !unreadCntVal.isUndefined()) {
+        hasUnreads = (unreadCountDisplay > 0 || unreadCount > 0 || unreadCountPersonal > 0);
+    }
     if (unreadCount > 0 || unreadCountDisplay > 0) {
         qWarning() << "unread count for" << name << unreadCount << unreadCountDisplay;
     }

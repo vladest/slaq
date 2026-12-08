@@ -178,6 +178,7 @@ public slots:
     void requestSharedFiles(int page, const QString &channelId = QString(), const QString &userId = QString());
     void requestSharedFileInfo(const QString &fileId);
     void requestChannelsInfo(const QString &channelId);
+    void requestClientCounts();
 
 private slots:
     void handleStartReply();
@@ -211,6 +212,7 @@ private slots:
     void createChannelIfNeeded(const QJsonObject &channel);
     void handleTeamFilesReply();
     void handleChannelsInfoReply();
+    void handleClientCountsReply();
 
     void doPresenceRequest();
 private:

@@ -229,6 +229,7 @@ set(SLAQ_SOURCES
     src/slackmodels/FilesSharesModel.cpp
     src/slaqtext/slaqtext.cpp
     src/richtextcomposer.cpp
+    src/embeddedlogin/slackembeddedlogin.cpp
     src/youtubevideourlparser.cpp
 )
 
@@ -258,6 +259,7 @@ set(SLAQ_HEADERS
     src/slaqtext/slaqtext.h
     src/slaqtext/slaqtext_p.h
     src/richtextcomposer.h
+    src/embeddedlogin/slackembeddedlogin.h
     src/youtubevideourlparser.h
 )
 
@@ -333,13 +335,47 @@ if(APPLE AND SLAQ_ENABLE_BREAKPAD)
     target_link_libraries(slaq PRIVATE "-framework Foundation")
 endif()
 
+# Embedded browser login backends:
+#  - Linux: out-of-process WebKitGTK helper (zero GTK/Qt symbol or main-loop clash)
+#  - Other platforms / fallback: QtWebEngineWidgets when available
+set(SLAQ_INSTALL_TARGETS slaq)
+
+if(UNIX AND NOT APPLE)
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(WEBKITGTK IMPORTED_TARGET QUIET webkit2gtk-4.1 gtk+-3.0)
+        if(NOT WEBKITGTK_FOUND)
+            pkg_check_modules(WEBKITGTK IMPORTED_TARGET QUIET webkit2gtk-4.0 gtk+-3.0)
+        endif()
+    endif()
+    if(WEBKITGTK_FOUND)
+        message(STATUS "Slaq: Enabling WebKitGTK embedded login helper (slaq-login-helper)")
+        add_executable(slaq-login-helper
+            src/embeddedlogin/webkitgtk_login_helper.cpp
+        )
+        target_link_libraries(slaq-login-helper PRIVATE PkgConfig::WEBKITGTK)
+        add_dependencies(slaq slaq-login-helper)
+        target_compile_definitions(slaq PRIVATE SLAQ_HAS_WEBKITGTK_HELPER=1)
+        list(APPEND SLAQ_INSTALL_TARGETS slaq-login-helper)
+    else()
+        message(STATUS "Slaq: WebKitGTK dev libraries not found; skipping slaq-login-helper")
+    endif()
+endif()
+
+find_package(Qt6 COMPONENTS WebEngineWidgets QUIET)
+if(Qt6WebEngineWidgets_FOUND)
+    message(STATUS "Slaq: Enabling QtWebEngine embedded login fallback")
+    target_link_libraries(slaq PRIVATE Qt6::WebEngineWidgets)
+    target_compile_definitions(slaq PRIVATE SLAQ_HAS_QTWEBENGINE=1)
+endif()
+
 set_target_properties(slaq PROPERTIES
     WIN32_EXECUTABLE TRUE
     MACOSX_BUNDLE TRUE
 )
 
 include(GNUInstallDirs)
-install(TARGETS slaq
+install(TARGETS ${SLAQ_INSTALL_TARGETS}
     BUNDLE DESTINATION .
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )

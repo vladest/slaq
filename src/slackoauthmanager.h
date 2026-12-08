@@ -10,6 +10,7 @@
 class QAbstractOAuthReplyHandler;
 class SlackOAuthHttpServerReplyHandler;
 class SlackOAuthUriSchemeReplyHandler;
+class SlackEmbeddedLogin;
 
 class SlackOAuthManager : public QObject
 {
@@ -40,6 +41,8 @@ class SlackOAuthManager : public QObject
     Q_PROPERTY(bool usePkce READ usePkce WRITE setUsePkce NOTIFY usePkceChanged)
     Q_PROPERTY(QString userScopes READ userScopes WRITE setUserScopes NOTIFY userScopesChanged)
     Q_PROPERTY(QString lastWorkspaceDomain READ lastWorkspaceDomain WRITE setLastWorkspaceDomain NOTIFY lastWorkspaceDomainChanged)
+    Q_PROPERTY(bool embeddedLoginAvailable READ embeddedLoginAvailable CONSTANT)
+    Q_PROPERTY(QString embeddedLoginBackend READ embeddedLoginBackend CONSTANT)
 
 public:
     enum RedirectMode {
@@ -106,8 +109,13 @@ public:
     QString lastWorkspaceDomain() const { return m_lastWorkspaceDomain; }
     void setLastWorkspaceDomain(const QString &domain);
 
+    bool embeddedLoginAvailable() const;
+    QString embeddedLoginBackend() const;
+
     Q_INVOKABLE void lookupWorkspaceDomain(const QString &workspaceDomain);
     Q_INVOKABLE void openWorkspaceInBrowser(const QString &workspaceDomain);
+    Q_INVOKABLE void startEmbeddedLogin(const QString &workspaceDomain = QString());
+    Q_INVOKABLE bool signInWithCurl(const QString &curlCommand, const QString &workspaceDomain = QString());
     Q_INVOKABLE void signInWithSessionToken(const QString &token,
                                             const QString &sessionCookie = QString(),
                                             const QString &workspaceDomain = QString());
@@ -160,6 +168,7 @@ private:
     QPointer<SlackOAuthUriSchemeReplyHandler> m_uriReplyHandler;
     QPointer<QNetworkReply> m_domainLookupReply;
     QPointer<QNetworkReply> m_authTestReply;
+    QPointer<SlackEmbeddedLogin> m_embeddedLogin;
 
     bool m_authenticating { false };
     bool m_resolvingDomain { false };

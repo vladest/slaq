@@ -22,13 +22,25 @@ ListView {
     property bool isReplies: false
     property var latestRead
     property var messageInput
+    property string unreadDividerTs: ""
+    property bool markedReadInSession: false
+    property int firstUnreadIndex: -1
 
     property int lastCount: 0
+
+    function updateFirstUnreadIndex() {
+        if (isReplies || model == null || unreadDividerTs.length === 0) {
+            firstUnreadIndex = -1
+            return
+        }
+        firstUnreadIndex = model.firstUnreadRow(unreadDividerTs)
+    }
 
     function forceMarkLatest() {
         if (atBottom) {
             console.log("mark latest", count, channelRoot.channel.name, atBottom)
             currentIndex = 0
+            markedReadInSession = true
             SlackClient.markChannel(teamRoot.teamId, channelRoot.channel.type, channelRoot.channel.id)
         }
     }
@@ -80,9 +92,28 @@ ListView {
         if (channelRoot.channel == null)
             return
         console.log("load messages start", channelRoot.channel.name, teamRoot.teamId, channelRoot.channel.type)
+        markedReadInSession = false
+        unreadDividerTs = channelRoot.channel.lastReadTs
         msgListView.model = teamRoot.slackClient.currentChatsModel().messages(channelRoot.channel.id)
         inputEnabled = true
+        updateFirstUnreadIndex()
         SlackClient.loadMessages(teamRoot.teamId, channelRoot.channel.id)
+    }
+
+    Connections {
+        target: channelRoot.channel
+        enabled: !isReplies && channelRoot.channel != null
+        function onLastReadTsChanged() {
+            if (channelRoot.channel == null)
+                return
+            var ts = channelRoot.channel.lastReadTs
+            if (ts.length === 0)
+                return
+            if ((unreadDividerTs.length === 0 && !markedReadInSession) || firstUnreadIndex < 0) {
+                unreadDividerTs = ts
+                updateFirstUnreadIndex()
+            }
+        }
     }
 
     ScrollBar.vertical: ModernScrollBar {
@@ -133,6 +164,7 @@ ListView {
                 console.log("load messages success", channelRoot.channel.name, teamId, teamRoot.teamId)
                 msgListView.model = teamRoot.slackClient.currentChatsModel().messages(channelId)
                 inputEnabled = true
+                updateFirstUnreadIndex()
                 loadCompleted()
                 markLatest()
             }
@@ -149,6 +181,7 @@ ListView {
         width: msgListView.width - msgListView.ScrollBar.vertical.width - Theme.paddingSmall
         isReplies: msgListView.isReplies
         messageInput: msgListView.messageInput
+        firstUnreadIndex: msgListView.firstUnreadIndex
     }
 
     section {
@@ -163,6 +196,7 @@ ListView {
     }
 
     onCountChanged: {
+        updateFirstUnreadIndex()
         if (atBottom && count > 0) {
             markLatest()
         }
