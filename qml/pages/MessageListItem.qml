@@ -245,7 +245,7 @@ MouseArea {
         Item {
             height: visible ? Theme.paddingMedium : 0
             width: height
-            visible: contentLabel.visible && (fileSharesRepeater.count > 0 || attachmentRepeater.count > 0 || bareYoutubeLoader.active)
+            visible: contentLabel.visible && (fileSharesRepeater.count > 0 || attachmentRepeater.count > 0 || huddleRepeater.count > 0 || bareYoutubeLoader.active)
         }
 
         Column {
@@ -276,6 +276,19 @@ MouseArea {
                     width: column.width
                     //Layout.maximumWidth: column.width
                     attachment: Attachments[index]
+                }
+            }
+
+            Repeater {
+                id: huddleRepeater
+                model: itemDelegate.messagesModel.HuddleLinks
+
+                delegate: Button {
+                    required property string modelData
+                    text: qsTr("Join huddle")
+                    ToolTip.visible: hovered
+                    ToolTip.text: modelData
+                    onClicked: SlackClient.openExternalUrl(modelData)
                 }
             }
 

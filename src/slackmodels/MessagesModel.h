@@ -320,6 +320,7 @@ struct Message {
 
     QString text;
     QString originalText;
+    QStringList huddleLinks;
     QString ts;
     QString type;
     QString subtype;
@@ -400,7 +401,8 @@ public:
         ThreadReplyCount,
         ThreadRepliesModel,
         ThreadIsParentMessage,
-        ThreadTs
+        ThreadTs,
+        HuddleLinks
     };
 
     MessageListModel(QObject *parent, UsersModel *usersModel, const QString& channelId, bool isThreadModel = false);

@@ -4,6 +4,7 @@
 #include <QQmlEngine>
 #include <QDateTime>
 #include <QJsonArray>
+#include <QSet>
 #include <QMutexLocker>
 #include "UsersModel.h"
 #include "ChatsModel.h"
@@ -62,6 +63,8 @@ QVariant MessageListModel::data(const QModelIndex &index, int role) const
         return message->text;
     case Subtype:
         return message->subtype;
+    case HuddleLinks:
+        return message->huddleLinks;
     case OriginalText:
         return message->originalText;
     case User:
@@ -835,6 +838,7 @@ QHash<int, QByteArray> MessageListModel::roleNames() const
     QHash<int, QByteArray> names;
     names[Text] = "Text";
     names[Subtype] = "Subtype";
+    names[HuddleLinks] = "HuddleLinks";
     names[OriginalText] = "OriginalText";
     names[User] = "User";
     names[Time] = "Time";
@@ -865,6 +869,92 @@ QHash<int, QByteArray> MessageListModel::roleNames() const
 //        }
 //    }
 
+static bool huddleEnded(const QJsonObject &room)
+{
+    return room.value(QStringLiteral("has_ended")).toBool()
+        || room.value(QStringLiteral("date_end")).toInteger() > 0
+        || room.value(QStringLiteral("was_missed")).toBool()
+        || room.value(QStringLiteral("was_rejected")).toBool();
+}
+
+static QString huddleSummary(const QJsonObject &room)
+{
+    QString status;
+    if (room.value(QStringLiteral("was_missed")).toBool())
+        status = MessageListModel::tr("Missed huddle");
+    else if (room.value(QStringLiteral("was_rejected")).toBool())
+        status = MessageListModel::tr("Huddle declined");
+    else if (huddleEnded(room))
+        status = MessageListModel::tr("Huddle ended");
+    else if (room.value(QStringLiteral("date_start")).toInteger() > 0)
+        status = MessageListModel::tr("Huddle started");
+    else
+        status = MessageListModel::tr("Huddle");
+
+    QStringList details;
+    const QString creator = room.value(QStringLiteral("created_by")).toString();
+    static const QRegularExpression userId(QStringLiteral("^[UW][A-Z0-9]+$"));
+    if (userId.match(creator).hasMatch())
+        details << MessageListModel::tr("Started by %1").arg(QStringLiteral("<@%1>").arg(creator));
+
+    const QJsonValue history = room.value(QStringLiteral("participant_history"));
+    const QJsonValue current = room.value(QStringLiteral("participants"));
+    if (history.isArray() || (current.isArray() && !huddleEnded(room))) {
+        QSet<QString> people;
+        for (const auto &list : {history.toArray(), current.toArray()}) {
+            for (const auto &participant : list) {
+                const QString id = participant.toString();
+                if (!id.isEmpty())
+                    people.insert(id);
+            }
+        }
+        const int count = people.size();
+        if (history.isArray())
+            details << (count == 1 ? MessageListModel::tr("1 participant")
+                                   : MessageListModel::tr("%1 participants").arg(count));
+        else
+            details << (count == 1 ? MessageListModel::tr("1 person in the huddle")
+                                   : MessageListModel::tr("%1 people in the huddle").arg(count));
+    }
+    return details.isEmpty() ? status : status + QStringLiteral(" — ") + details.join(QStringLiteral(" · "));
+}
+
+static QStringList messageHuddleLinks(const QString &text, const QJsonObject &room)
+{
+    QStringList links;
+    static const QRegularExpression pathPattern(QStringLiteral(
+        R"(^/huddle/(?:[TE][A-Z0-9]+/)?[CDG][A-Z0-9]+/?$)"));
+    auto addLink = [&links](const QString &value) {
+        const QUrl url(value, QUrl::StrictMode);
+        if (url.isValid() && url.scheme() == QStringLiteral("https")
+            && url.authority() == QStringLiteral("app.slack.com")
+            && pathPattern.match(url.path()).hasMatch() && !links.contains(value)) {
+            links.append(value);
+        }
+    };
+
+    if (!room.isEmpty() && !huddleEnded(room))
+        addLink(room.value(QStringLiteral("huddle_link")).toString());
+
+    if (!text.contains(QStringLiteral("app.slack.com/huddle/"), Qt::CaseInsensitive))
+        return links;
+
+    // Consume the entire Slack link so its display label cannot become a join target.
+    static const QRegularExpression targets(QStringLiteral(
+        R"rx(<([^<>|]+)(?:\|[^<>]*)?>|(?:^|[\s(\[])(https://[^\s<>]+))rx"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression trailingPunctuation(QStringLiteral(R"([.,!?:;)\]]+$)"));
+    auto matches = targets.globalMatch(text);
+    while (matches.hasNext()) {
+        const auto match = matches.next();
+        QString target = match.captured(1);
+        if (target.isEmpty())
+            target = match.captured(2).remove(trailingPunctuation);
+        addLink(target.replace(QStringLiteral("&amp;"), QStringLiteral("&")));
+    }
+    return links;
+}
+
 void Message::setData(const QJsonObject &data)
 {
     //qDebug() << "message" << data;
@@ -881,6 +971,8 @@ void Message::setData(const QJsonObject &data)
 
     text = data.value(QStringLiteral("text")).toString();
     originalText = text;
+    const QJsonObject room = data.value(QStringLiteral("room")).toObject();
+    huddleLinks = messageHuddleLinks(text, room);
     const QJsonValue chan_ = data.value(QStringLiteral("channel"));
     if (chan_.isString()) {
         channel_id = chan_.toString();
@@ -891,6 +983,11 @@ void Message::setData(const QJsonObject &data)
     }
     user_id = data.value(QStringLiteral("user")).toString();
     subtype = data.value(QStringLiteral("subtype")).toString();
+    if (subtype == QStringLiteral("huddle_thread")
+        || room.value(QStringLiteral("call_family")).toString() == QStringLiteral("huddle")) {
+        const QString summary = huddleSummary(room);
+        text = text.trimmed().isEmpty() ? summary : summary + QLatin1Char('\n') + text;
+    }
     //search results
     userName = data.value(QStringLiteral("username")).toString();
     permalink = data.value(QStringLiteral("permalink")).toString();
