@@ -101,7 +101,7 @@ Column {
                 }
 
                 Image {
-                    visible: attachment !== null && attachment.thumb_url.toString().length > 0
+                    visible: !imgRoot.isVideo && attachment !== null && attachment.thumb_url.toString().length > 0
                     source: visible ? "image://emoji/slack/" + attachment.thumb_url : ""
                     sourceSize: (attachment !== null && attachment.thumb_size.width > 0 && attachment.thumb_size.height > 0)
                                 ? Qt.size(Theme.avatarSize, Theme.avatarSize / (attachment.thumb_size.width / attachment.thumb_size.height))
@@ -116,14 +116,42 @@ Column {
 
             Item {
                 id: imgRoot
-                readonly property bool isThumb: attachment.thumb_url.toString().length > 0
-                readonly property bool isImage: attachment.imageUrl.toString().length > 0
-                readonly property bool isVideo: attachment.service_name === "YouTube"
-                readonly property real src_width: isVideo && isThumb ? attachment.thumb_size.width : attachment.imageSize.width
-                readonly property real src_height: isVideo && isThumb ? attachment.thumb_size.height : attachment.imageSize.height
+                readonly property string youtubeId: {
+                    if (attachment == null) return ""
+                    var id = youtubeParser.parseVideoId(attachment.from_url.toString())
+                    if (id.length === 0) id = youtubeParser.parseVideoId(attachment.original_url.toString())
+                    if (id.length === 0) id = youtubeParser.parseVideoId(attachment.titleLink.toString())
+                    return id
+                }
+                readonly property url youtubeWatchUrl: {
+                    if (attachment != null && attachment.from_url.toString().length > 0)
+                        return attachment.from_url
+                    if (attachment != null && attachment.original_url.toString().length > 0)
+                        return attachment.original_url
+                    return youtubeId.length > 0 ? ("https://www.youtube.com/watch?v=" + youtubeId) : ""
+                }
+                readonly property url youtubeThumbUrl: {
+                    if (attachment != null && attachment.thumb_url.toString().length > 0)
+                        return attachment.thumb_url
+                    return youtubeId.length > 0 ? youtubeParser.thumbnailUrl(youtubeId) : ""
+                }
+                readonly property bool isThumb: attachment != null && attachment.thumb_url.toString().length > 0
+                readonly property bool isImage: attachment != null && attachment.imageUrl.toString().length > 0
+                readonly property bool isVideo: youtubeId.length > 0
+                readonly property real src_width: isVideo
+                                                  ? (isThumb && attachment.thumb_size.width > 0 ? attachment.thumb_size.width : 480)
+                                                  : (attachment != null ? attachment.imageSize.width : 0)
+                readonly property real src_height: isVideo
+                                                   ? (isThumb && attachment.thumb_size.height > 0 ? attachment.thumb_size.height : 270)
+                                                   : (attachment != null ? attachment.imageSize.height : 0)
+                readonly property real maxCardWidth: isVideo
+                                                     ? Math.min(480, Math.max(240, attachmentColumn.width))
+                                                     : 640
 
-                width: src_width - Theme.paddingLarge * 4  > 640 ? 640 : src_width
-                height: (src_width > 0 && src_height > 0) ? width / (src_width / src_height) : 0
+                width: isVideo
+                       ? maxCardWidth
+                       : (src_width - Theme.paddingLarge * 4 > 640 ? 640 : src_width)
+                height: (src_width > 0 && src_height > 0) ? Math.round(width / (src_width / src_height)) : 0
 
                 AnimatedImage {
                     anchors.fill: parent
@@ -132,8 +160,6 @@ Column {
 
                     asynchronous: true
                     fillMode: Image.PreserveAspectFit
-                    // AnimatedImage does not support async image provider
-                    //source: visible ? "image://emoji/slack/" + attachment.imageUrl : ""
                     source: visible ? attachment.imageUrl : ""
                     onStatusChanged: {
                         if (status == Image.Error) {
@@ -143,52 +169,16 @@ Column {
                     }
                 }
 
-                Loader {
-                    id: youtubeLoader
-                    property string videoId
+                YoutubePreviewCard {
                     anchors.fill: parent
-                    enabled: imgRoot.isVideo
-                    visible: enabled
-                    active: teamRoot.currentChannelId == channel.id && teamId === teamsSwipe.currentItem.item.teamId
-                    Timer {
-                        id: expirationTimer
-                        onTriggered: {
-                            youtubeLoader.source = undefined
-                            if (youtubeLoader.videoId !== "") {
-                                console.log("requesting youtube url:", attachment.from_url, youtubeLoader.videoId)
-                                youtubeParser.requestVideoUrl(youtubeLoader.videoId)
-                            }
-                        }
-                    }
-
-                    Connections {
-                        target: youtubeParser
-                        function onUrlParsed(videoId, playUrl) {
-                            if (youtubeLoader.videoId == videoId) {
-                                console.log("youtube video parsed:", videoId, attachment.from_url)
-                                expirationTimer.interval = youtubeParser.expiredIn(youtubeLoader.videoId)*1000
-                                expirationTimer.start()
-                                youtubeLoader.setSource("qrc:/qml/components/VideoFileViewer.qml", {
-                                                            "directPlay":true,
-                                                            "adjustThumbSize":false,
-                                                            "previewThumb":attachment.thumb_url,
-                                                            "videoUrl":playUrl
-                                                        })
-                                //console.log("playably url", playUrl)
-                            }
-                        }
-                    }
-                    Component.onCompleted: {
-                        if (attachment.from_url.toString().length > 0 && attachment.service_name === "YouTube") {
-                            youtubeLoader.videoId = youtubeParser.parseVideoId(attachment.from_url)
-                            if (youtubeLoader.videoId !== "") {
-                                console.log("requesting youtube url:", attachment.from_url, youtubeLoader.videoId)
-                                youtubeParser.requestVideoUrl(youtubeLoader.videoId)
-                            } else {
-                                console.warn("Youtube error. Cannot parse youtube link", attachment.from_url)
-                            }
-                        }
-                    }
+                    visible: imgRoot.isVideo
+                    youtubeId: imgRoot.youtubeId
+                    videoTitle: attachment != null ? attachment.title : ""
+                    watchUrl: imgRoot.youtubeWatchUrl
+                    thumbUrl: imgRoot.youtubeThumbUrl
+                    activeChannel: typeof teamRoot !== "undefined" && typeof channel !== "undefined" && channel != null
+                                   ? (teamRoot.currentChannelId === channel.id && teamId === teamsSwipe.currentItem.item.teamId)
+                                   : true
                 }
             }
         }

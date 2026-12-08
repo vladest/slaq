@@ -343,6 +343,13 @@ void SlackTeamClient::handleStreamMessage(const QJsonObject& message)
         parseBadgeCountsUpdate(message);
     } else if (type == QStringLiteral("activity")) {
         parseActivityUpdate(message);
+    } else if (type == QStringLiteral("update_global_thread_state")
+               || type == QStringLiteral("update_thread_state")) {
+        parseThreadStateUpdate(message);
+    } else if (type == QStringLiteral("thread_marked")
+               || type == QStringLiteral("thread_subscribed")
+               || type == QStringLiteral("thread_unsubscribed")) {
+        // Thread subscription/read state acknowledgements; no separate UI state needed
     } else {
         qDebug() << "Unhandled message";
         qDebug().noquote() << QJsonDocument(message).toJson();
@@ -433,6 +440,64 @@ void SlackTeamClient::parseActivityUpdate(const QJsonObject &message)
             }, Qt::QueuedConnection);
         }
     }
+}
+
+void SlackTeamClient::parseThreadStateUpdate(const QJsonObject &message)
+{
+    DEBUG_BLOCK;
+
+    const QJsonObject unreadByChannel = message.value(QStringLiteral("unread_count_by_channel")).toObject();
+    const QJsonObject mentionByChannel = message.value(QStringLiteral("mention_count_by_channel")).toObject();
+    if (unreadByChannel.isEmpty() && mentionByChannel.isEmpty()) {
+        return;
+    }
+
+    QHash<QString, QPair<int, int>> channelUpdates; // channelId -> {unreads, mentions}
+    for (auto it = unreadByChannel.constBegin(); it != unreadByChannel.constEnd(); ++it) {
+        const int count = it.value().toInt(0);
+        if (count > 0) {
+            channelUpdates[it.key()].first = count;
+        }
+    }
+    for (auto it = mentionByChannel.constBegin(); it != mentionByChannel.constEnd(); ++it) {
+        const int count = it.value().toInt(0);
+        if (count > 0) {
+            channelUpdates[it.key()].second = count;
+        }
+    }
+    if (channelUpdates.isEmpty()) {
+        return;
+    }
+
+    QPointer<SlackTeamClient> self(this);
+    QMetaObject::invokeMethod(qApp, [self, channelUpdates = std::move(channelUpdates)] {
+        if (!self) {
+            return;
+        }
+        ChatsModel *chats = self->m_teamInfo.chats();
+        if (chats == nullptr) {
+            return;
+        }
+        for (auto it = channelUpdates.constBegin(); it != channelUpdates.constEnd(); ++it) {
+            Chat *chat = chats->chat(it.key());
+            if (chat == nullptr) {
+                continue;
+            }
+            const int threadUnreads = it.value().first;
+            const int threadMentions = it.value().second;
+            const bool newHasUnreads = chat->hasUnreads || threadUnreads > 0 || threadMentions > 0;
+            const int newPersonal = qMax(chat->unreadCountPersonal, threadMentions);
+            const int newDisplay = qMax(chat->unreadCountDisplay, qMax(threadUnreads, threadMentions));
+            if (newHasUnreads != chat->hasUnreads
+                || newPersonal != chat->unreadCountPersonal
+                || newDisplay != chat->unreadCountDisplay) {
+                chat->hasUnreads = newHasUnreads;
+                chat->unreadCountPersonal = newPersonal;
+                chat->unreadCountDisplay = newDisplay;
+                emit self->channelUpdated(chat);
+            }
+        }
+    }, Qt::QueuedConnection);
 }
 
 void SlackTeamClient::parseChannelMarkUpdate(const QJsonObject& message)

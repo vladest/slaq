@@ -94,6 +94,8 @@ ApplicationWindow {
         property bool loadOnlyLastTeam: true
         property bool unloadViewOnTeamSwitch: false
         property bool cacheSlackImages: true
+        // 0 = Inline player (QtMultimedia + yt-dlp), 1 = Floating WebView player
+        property int youtubePlaybackMode: 0
     }
 
     property alias leaveDialog: leaveDialog

@@ -46,6 +46,7 @@ LazyLoadDialog {
 
                 onAccepted: {
                     settings.style = styleBox.displayText
+                    settings.youtubePlaybackMode = youtubePlaybackBox.currentIndex
                     settings.sync()
                     SlackOAuth.clientId = oauthClientIdField.text
                     SlackOAuth.clientSecret = oauthClientSecretField.text
@@ -169,6 +170,50 @@ LazyLoadDialog {
                     }
                 }
             }
+            GroupBox {
+                title: qsTr("Media Playback")
+                Layout.fillWidth: true
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 8
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+                        Label {
+                            text: qsTr("YouTube videos:")
+                            Layout.preferredWidth: 110
+                        }
+                        ComboBox {
+                            id: youtubePlaybackBox
+                            Layout.fillWidth: true
+                            model: [
+                                qsTr("Inline in message (QtMultimedia + yt-dlp)"),
+                                qsTr("Floating player window (WebView)")
+                            ]
+                            currentIndex: settings.youtubePlaybackMode === 1 ? 1 : 0
+                        }
+                    }
+
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        font.pixelSize: 12
+                        opacity: 0.72
+                        text: {
+                            var parts = []
+                            parts.push(youtubeParser.ytDlpAvailable
+                                       ? qsTr("yt-dlp detected")
+                                       : qsTr("yt-dlp not found (inline playback will fall back to floating player)"))
+                            parts.push(youtubeParser.webPlayerAvailable
+                                       ? qsTr("WebView player available")
+                                       : qsTr("WebView player unavailable (will open in browser)"))
+                            return parts.join(" · ")
+                        }
+                    }
+                }
+            }
+
             GroupBox {
                 title: qsTr("Slack OAuth (QNetworkAuth)")
                 Layout.fillWidth: true

@@ -1,132 +1,98 @@
 #ifndef YOUTUBEVIDEOURLPARSER_H
 #define YOUTUBEVIDEOURLPARSER_H
 
+#include <QDateTime>
+#include <QHash>
+#include <QMap>
 #include <QObject>
-#include <QtNetwork>
+#include <QPointer>
 #include <QRegularExpression>
-#include <QRegularExpressionMatch>
+#include <QUrl>
 
-
+class QNetworkAccessManager;
+class QProcess;
+class QTcpServer;
+class QTcpSocket;
+#ifdef SLAQ_HAS_QTWEBENGINE
+class QWebEngineView;
+#endif
 
 class YoutubeVideoUrlParser : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(bool ytDlpAvailable READ ytDlpAvailable CONSTANT)
+    Q_PROPERTY(bool webPlayerAvailable READ webPlayerAvailable CONSTANT)
+
 public:
-    enum YoutubeAudioCodec
-    {
-        UnknownACodec = -1,
-        Aac = 0, // MPEG-4 Part 3, Advanced Audio Coding (AAC).
-        Vorbis,
-        Opus
-    };
-    Q_ENUM(YoutubeAudioCodec)
-
-    enum YoutubeContainer
-    {
-        UnknownContainer = -1,
-        Mp4 = 0,  // MPEG-4 Part 14 (.mp4).
-        WebM, // Web Media (.webm).
-        Tgpp  // 3rd Generation Partnership Project (.3gpp).
-    };
-    Q_ENUM(YoutubeContainer)
-
-    enum YoutubeVideoCodec
-    {
-        UnknownVCodec = -1,
-        Mp4V = 0, // MPEG-4 Part 2.
-        H263, // H263.Obsoleted
-        H264, // MPEG-4 Part 10, H264, Advanced Video Coding (AVC).
-        Vp8,
-        Vp9,
-        Av1
-    };
-    Q_ENUM(YoutubeVideoCodec)
-
-    enum YoutubeVideoQuality
-    {
-        UnknownQuality = -1,
-        Low144 = 0,  // Low quality (144p).
-        Low240,
-        Medium360, // Medium quality (360p).
-        Medium480,
-        High720, // High quality (720p).
-        High1080,
-        High1440,
-        High2160,
-        High2880,
-        High3072,
-        High4320
-    };
-    Q_ENUM(YoutubeVideoQuality)
-
-    struct MediaStreamInfo {
-        QUrl playableUrl;
-        qint64 contentLength;
-        int itag = -1;
-        YoutubeContainer container = UnknownContainer;
-        YoutubeAudioCodec acodec = UnknownACodec;
-        YoutubeVideoCodec vcodec = UnknownVCodec;
-        YoutubeVideoQuality quality = UnknownQuality;
-        QString videoQualityLabel;
-        QSize resolution;
-        int framerate = -1;
-        int bitrate = -1;
-    };
-
-    struct PlayerConfiguration
-    {
-        bool succeed = false;
-        QString videoId;
-        bool isLiveStream = false;
-        QString playerSourceUrl;
-        QString manifestUrl;
-        QString muxedStreamInfosUrlEncoded;
-        QString adaptiveStreamInfosUrlEncoded;
-        QDateTime validUntil;
-        QMultiMap<int, MediaStreamInfo> streams;
-    };
-
     explicit YoutubeVideoUrlParser(QObject *parent = nullptr);
     ~YoutubeVideoUrlParser() override;
 
-public slots:
-    void requestVideoUrl(const QString& videoId);
-    QString parseVideoId(const QString &videoUrl);
-    void dump(PlayerConfiguration *pc);
-    bool isNotExpired(const QString &videoId);
-    int expiredIn(const QString &videoId);
+    bool ytDlpAvailable() const { return !m_ytDlpPath.isEmpty(); }
+    bool webPlayerAvailable() const;
 
-private slots:
-    void onPlayerConfigChanged(PlayerConfiguration* playerConfig);
-    QList<QPair<QString, int> > getCipherOperations(PlayerConfiguration* playerConfig);
+public slots:
+    void requestVideoUrl(const QString &videoId);
+    QString parseVideoId(const QString &videoUrl) const;
+    bool isYoutubeUrl(const QString &videoUrl) const;
+    QUrl thumbnailUrl(const QString &videoId) const;
+    bool openWebPlayer(const QString &videoId, const QString &title = QString());
+    bool isNotExpired(const QString &videoId) const;
+    int expiredIn(const QString &videoId) const;
 
 signals:
-    void urlParsed(const QString& videoId, const QUrl& playUrl);
-    void playerConfigChanged(PlayerConfiguration* playerConfig);
+    void urlParsed(const QString &videoId, const QUrl &playUrl);
+    void urlError(const QString &videoId, const QString &errorMessage);
 
 private:
-    YoutubeContainer parseContainer(const QString& container);
-    YoutubeVideoUrlParser::YoutubeAudioCodec parseAudioCodec(const QString &codec);
-    YoutubeVideoUrlParser::YoutubeVideoCodec parseVideoCodec(const QString &codec);
-    YoutubeVideoUrlParser::YoutubeVideoQuality itagToQuality(int itag);
-    QString videoQualityToLabel(YoutubeVideoUrlParser::YoutubeVideoQuality quality);
-    QSize videoQualityToResolution(YoutubeVideoUrlParser::YoutubeVideoQuality quality);
-    YoutubeVideoUrlParser::YoutubeVideoQuality videoQualityFromLabel(const QString &label);
-    void checkContentLengthAndRedirections(const QUrl& url, MediaStreamInfo& msi);
-    void pickBestPossibleVideo(PlayerConfiguration *pc);
+    struct CachedStream {
+        QUrl proxyUrl;
+        QDateTime validUntil;
+    };
 
-private:
-    QNetworkAccessManager manager;
+    struct ProxyRoute {
+        QUrl upstreamUrl;
+        QMap<QByteArray, QByteArray> headers;
+        QDateTime validUntil;
+        bool isHls { false };
+    };
+
+    static bool isValidVideoId(const QString &videoId);
+    static QString findWebKitHelperBinary();
+    static QDateTime extractExpiry(const QUrl &url);
+    static QString generateToken();
+
+    bool ensureProxyServer();
+    QUrl registerProxyRoute(const QUrl &upstreamUrl,
+                            const QMap<QByteArray, QByteArray> &headers,
+                            const QDateTime &validUntil,
+                            const QString &ext,
+                            bool isHls);
+    void pruneExpiredRoutes();
+    void handleProxyConnection();
+    void serveProxyRequest(QTcpSocket *socket, const QByteArray &rawRequest);
+    void dispatchProxyUpstream(QTcpSocket *socket,
+                               const QByteArray &method,
+                               const ProxyRoute &route,
+                               const QByteArray &rangeHeader,
+                               int attempt);
+    void startYtDlpResolve(const QString &videoId, bool useFallbackClients);
+
+    QString m_ytDlpPath;
+    QString m_webKitHelperPath;
     QRegularExpression m_youtubeIdRegular;
     QRegularExpression m_youtubeIdShort;
     QRegularExpression m_youtubeIdEmbed;
-    QRegularExpression m_youtubePlayerEmbed;
+    QRegularExpression m_youtubeIdShortsOrLive;
 
-    QHash<QString, PlayerConfiguration*> m_youtubeRequests;
-    QHash<QString, QList<QPair<QString, int>> > m_cipherCache;
-
+    QHash<QString, CachedStream> m_cache;
+    QHash<QString, QPointer<QProcess>> m_inFlight;
+    QPointer<QProcess> m_webPlayerProcess;
+    QTcpServer *m_proxyServer { nullptr };
+    QNetworkAccessManager *m_proxyNam { nullptr };
+    QHash<QString, ProxyRoute> m_proxyRoutes;
+#ifdef SLAQ_HAS_QTWEBENGINE
+    QPointer<QWebEngineView> m_webEnginePlayer;
+#endif
 };
-
-
 
 #endif // YOUTUBEVIDEOURLPARSER_H

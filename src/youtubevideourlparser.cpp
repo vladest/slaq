@@ -1,857 +1,890 @@
-#include <algorithm>
-#include <QJsonObject>
-#include <QJsonValue>
-#include <QHash>
-#include <QStringList>
-#include <QtCore/QTimer>
-#include <QEventLoop>
-#include <QScopeGuard>
-
-#include <QMetaEnum>
-
-#include "QGumboParser/qgumbodocument.h"
-#include "QGumboParser/HtmlTag.h"
-#include "QGumboParser/qgumbonode.h"
 #include "youtubevideourlparser.h"
 
-/**
- * @brief based on https://tyrrrz.me/Blog/Reverse-engineering-YouTube
- */
+#include <QCoreApplication>
+#include <QDebug>
+#include <QDesktopServices>
+#include <QDir>
+#include <QFileInfo>
+#include <QHostAddress>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QProcess>
+#include <QRandomGenerator>
+#include <QStandardPaths>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTimer>
+#include <QUrlQuery>
 
-int httpHeadSync(const QUrl& url, QNetworkAccessManager* qnam, QList<QNetworkReply::RawHeaderPair> &hdrPairs, int timeout = 20000) {
-    QTimer timer;
-    QEventLoop loop;
-    QObject::connect(&timer, &QTimer::timeout, &loop, &QEventLoop::quit);
-    timer.setSingleShot(true);
-    timer.start(timeout);
-    QNetworkRequest req = QNetworkRequest(url);
-    for (QNetworkReply::RawHeaderPair hdrPair : hdrPairs) {
-        req.setRawHeader(hdrPair.first, hdrPair.second);
-    }
-    QNetworkReply* reply = qnam->head(req);
-    QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
-    loop.exec();
-    if (reply->error() != QNetworkReply::NoError) {
-        qWarning() << "httpGetSync error:" << reply->error() << "querying" << url;
-    }
-    reply->deleteLater();
-    hdrPairs = reply->rawHeaderPairs();
-    return reply->error();
-}
+#ifdef SLAQ_HAS_QTWEBENGINE
+#include <QWebEngineProfile>
+#include <QWebEngineSettings>
+#include <QWebEngineView>
+#endif
 
-QByteArray httpGetSync(const QUrl& url, QNetworkAccessManager* qnam, QList<QNetworkReply::RawHeaderPair> &hdrPairs, int timeout = 20000) {
-    QTimer timer;
-    QEventLoop loop;
-    QByteArray _downloadedData;
-    QObject::connect(&timer, &QTimer::timeout, &loop, &QEventLoop::quit);
-    timer.setSingleShot(true);
-    timer.start(timeout);
-    QNetworkRequest req = QNetworkRequest(url);
-    //req.setAttribute(QNetworkRequest::RedirectionTargetAttribute, QNetworkRequest::SameOriginRedirectPolicy);
-    for (QNetworkReply::RawHeaderPair hdrPair : hdrPairs) {
-        req.setRawHeader(hdrPair.first, hdrPair.second);
-    }
-    QNetworkReply* reply = qnam->get(req);
-    QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
-    loop.exec();
-    if (reply->error() == QNetworkReply::NoError) {
-        _downloadedData = reply->readAll();
-    } else {
-        qWarning() << "httpGetSync error:" << reply->error() << "querying" << url;
-    }
-    reply->deleteLater();
-    hdrPairs = reply->rawHeaderPairs();
-    return _downloadedData;
-}
+namespace {
 
-void percentDecode(QString& str) {
-    //    qDebug() << __PRETTY_FUNCTION__ << "\n\n\n" << str << "\n\n";
-    const QByteArray& ba = QByteArray::fromPercentEncoding(str.toUtf8().replace("\\u0026", "&").replace("%2525", "%").replace("%25", "%"));
-    //    qDebug() << ba1 << "\n\n" << ba << "\n\n\n";
-    str = QString::fromUtf8(ba, ba.size());
-}
+constexpr int kResolveTimeoutMs = 20000;
+constexpr int kDefaultStreamTtlSecs = 3 * 60 * 60;
+constexpr qint64 kMaxProxyHeaderBytes = 16 * 1024;
+constexpr qint64 kProxyReadBufferSize = 256 * 1024;
 
-void decypher(QString& str, QList<QPair<QString, int>> ops) {
-    if (str.isEmpty())
-        return;
-    for(QPair<QString, int> cyphOp : ops) {
-        if (cyphOp.first == "reverse") {
-            QString reverse;
-            reverse.reserve(str.size());
-            for(int i = str.size() - 1; i >= 0; --i) reverse.append(str.at(i));
-            str = reverse;
-        } else if (cyphOp.first == "slice") {
-            if (cyphOp.second < 0 || cyphOp.second >= str.size())
-                continue;
-            str = str.mid(cyphOp.second);
-        } else if (cyphOp.first == "swap") {
-            if (cyphOp.second < 0 || cyphOp.second >= str.size())
-                continue;
-            const QChar indChar = str.at(cyphOp.second);
-            str = str.replace(cyphOp.second, 1, str.at(0));
-            str = str.replace(0, 1, indChar);
-        }
-    }
-}
-
-QString midInner(const QString& s, const QString& before, const QString& after) {
-    int ind_before = s.indexOf(before);
-    if (ind_before == -1) {
-        //qWarning() << "cant find" << before;
-        return "";
-    }
-    ind_before += before.size();
-    int ind_after = s.indexOf(after, ind_before);
-    if (ind_after == -1) {
-        //qWarning() << "cant find" << after;
-        return "";
-    }
-    // video/mp4;
-    return s.mid(ind_before, ind_after - ind_before);
-}
-
-YoutubeVideoUrlParser::YoutubeVideoUrlParser(QObject *parent) : QObject(parent)
+QByteArray httpReasonPhrase(int statusCode)
 {
-    m_youtubeIdRegular.setPattern("youtube\\..+?/watch.*?v=(.*?)(?:&|/|$)");
-    m_youtubeIdShort.setPattern("youtu\\.be/(.*?)(?:\\?|&|/|$)");
-    m_youtubeIdEmbed.setPattern("youtube\\..+?/embed/(.*?)(?:\\?|&|/|$)");
-    //m_youtubePlayerEmbed.setPattern("yt\\.setConfig\\({'PLAYER_CONFIG': (?<Json>\\{[^\\{\\}]*(((?<Open>\\{)[^\\{\\}]*)+((?<Close-Open>\\})[^\\{\\}]*)+)*(?(Open)(?!))\\})");
-    m_youtubePlayerEmbed.setPattern("yt\\.setConfig\\({'PLAYER_CONFIG': (?<Json>\\{[^\\{\\}].*})");
-    if (!m_youtubePlayerEmbed.isValid()) {
-        qWarning() << __PRETTY_FUNCTION__ << m_youtubePlayerEmbed.errorString();
+    switch (statusCode) {
+    case 200: return QByteArrayLiteral("OK");
+    case 206: return QByteArrayLiteral("Partial Content");
+    case 400: return QByteArrayLiteral("Bad Request");
+    case 403: return QByteArrayLiteral("Forbidden");
+    case 404: return QByteArrayLiteral("Not Found");
+    case 405: return QByteArrayLiteral("Method Not Allowed");
+    case 416: return QByteArrayLiteral("Range Not Satisfiable");
+    case 502: return QByteArrayLiteral("Bad Gateway");
+    default:  return QByteArrayLiteral("Status");
     }
-    connect(this, &YoutubeVideoUrlParser::playerConfigChanged, this, &YoutubeVideoUrlParser::onPlayerConfigChanged);
 }
 
-YoutubeVideoUrlParser::~YoutubeVideoUrlParser()
+void writeSimpleHttpError(QTcpSocket *socket, int statusCode, const QByteArray &message)
 {
-    qDeleteAll(m_youtubeRequests);
-    m_youtubeRequests.clear();
-}
-
-void YoutubeVideoUrlParser::pickBestPossibleVideo(PlayerConfiguration* pc) {
-    MediaStreamInfo _msi;
-    YoutubeVideoQuality preferableQuality = High720;
-    for (const MediaStreamInfo& msi : pc->streams) {
-        if (msi.quality >= preferableQuality && msi.container != UnknownContainer &&
-                msi.acodec != UnknownACodec && msi.vcodec != UnknownVCodec) { //TODO: check settings or best possible
-            _msi = msi;
-            break;
-        }
-    }
-    if (_msi.playableUrl.isEmpty()) {
-        qWarning() << "Youtube: cant pick best video with HD quality. Try any quality below 720";
-        preferableQuality = Medium480;
-        while (preferableQuality > UnknownQuality) {
-            for (const MediaStreamInfo& msi : pc->streams) {
-                if (msi.quality == preferableQuality && msi.container != UnknownContainer &&
-                        msi.acodec != UnknownACodec && msi.vcodec != UnknownVCodec) { //TODO: check settings or best possible
-                    _msi = msi;
-                    break;
-                }
-            }
-            preferableQuality = (YoutubeVideoQuality)((int)preferableQuality - 1);
-        }
-    }
-    if (_msi.playableUrl.isEmpty()) {
-        qWarning() << "Youtube: cant pick best video with audio. Try without audio";
-        preferableQuality = High4320;
-        while (preferableQuality > UnknownQuality) {
-            for (const MediaStreamInfo& msi : pc->streams) {
-                if (msi.quality >= High720 && msi.container != UnknownContainer && msi.vcodec != UnknownVCodec) {
-                    _msi = msi;
-                    break;
-                }
-            }
-            preferableQuality = (YoutubeVideoQuality)((int)preferableQuality - 1);
-        }
-    }
-    if (!_msi.playableUrl.isEmpty()) {
-        emit urlParsed(pc->videoId, _msi.playableUrl);
-    }
-}
-
-void YoutubeVideoUrlParser::dump(PlayerConfiguration* pc) {
-    qDebug().noquote() << "Dump for:";
-    qDebug().noquote() << "  video ID" << pc->videoId;
-    qDebug().noquote() << "  valid till" << pc->validUntil;
-    for (const MediaStreamInfo& msi : pc->streams) {
-        qDebug().noquote() << "    playable url:" << msi.playableUrl;
-        qDebug().noquote() << "    content length:" << msi.contentLength;
-        qDebug().noquote() << "    container:" << msi.container;
-        qDebug().noquote() << "    acodec:" << msi.acodec;
-        qDebug().noquote() << "    vcodec:" << msi.vcodec;
-        qDebug().noquote() << "    resolution:" << msi.resolution;
-        qDebug().noquote() << "    bitrate:" << msi.bitrate;
-        qDebug().noquote() << "    framerate:" << msi.framerate;
-        qDebug().noquote() << "    quality:" << msi.quality;
-    }
-}
-
-bool YoutubeVideoUrlParser::isNotExpired(const QString &videoId)
-{
-    PlayerConfiguration* pc = m_youtubeRequests.value(videoId);
-    if (pc != nullptr) {
-        return (QDateTime::currentMSecsSinceEpoch() < pc->validUntil.toMSecsSinceEpoch());
-    }
-    return false;
-}
-
-int YoutubeVideoUrlParser::expiredIn(const QString &videoId)
-{
-    PlayerConfiguration* pc = m_youtubeRequests.value(videoId);
-    if (pc != nullptr) {
-        int _expireSecs = (pc->validUntil.toMSecsSinceEpoch() - QDateTime::currentMSecsSinceEpoch())/1000;
-        if (_expireSecs <= 0) {
-            qWarning() << "Youtube expiration time" << pc->validUntil
-                       << "less than current time" << QDateTime::currentDateTime();
-            _expireSecs = 3600;
-        }
-        return _expireSecs;
-    }
-    return 0;
-}
-
-void YoutubeVideoUrlParser::requestVideoUrl(const QString &videoId)
-{
-    //qDebug() << __PRETTY_FUNCTION__ << url << _videoId;
-
-    PlayerConfiguration* pc = m_youtubeRequests.value(videoId);
-    if (pc != nullptr) { // check if request already sent
-        if (pc->succeed) {
-            pickBestPossibleVideo(pc);
-        }
+    if (socket == nullptr || socket->state() != QAbstractSocket::ConnectedState) {
         return;
     }
-    // 1st: get video embed page
-    pc = new PlayerConfiguration;
-
-    pc->succeed = false;
-    pc->videoId = videoId;//parseVideoId(url.toString());
-    m_youtubeRequests[videoId] = pc;
-
-    //lambdas
-    QNetworkRequest req = QNetworkRequest(QString("https://www.youtube.com/embed/%1?disable_polymer=true&hl=en").arg(pc->videoId));
-    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::SameOriginRedirectPolicy);
-    QNetworkReply* embedReply = manager.get(req);
-    QObject::connect(embedReply, &QNetworkReply::finished, [this, embedReply, pc]() {
-        const QByteArray& data = embedReply->readAll();
-        const QGumboDocument htmlDoc = QGumboDocument::parse(data);
-        const QGumboNodes& script_nodes = htmlDoc.rootNode().getElementsByTagName(HtmlTag::SCRIPT);
-        bool script_found = false;
-        for (const QGumboNode& scriptNode : script_nodes) {
-            QRegularExpressionMatch embedMath = m_youtubePlayerEmbed.match(scriptNode.innerText());
-            if (embedMath.hasMatch()) {
-                script_found = true;
-                const QString& embedJson = embedMath.captured("Json").chopped(1);
-                QJsonParseError error;
-                QJsonDocument document = QJsonDocument::fromJson(embedJson.toLatin1(), &error);
-
-                if (error.error == QJsonParseError::NoError) {
-                    QJsonObject obj = document.object();
-                    const QString& _playerSourceUrl = "https://youtube.com" + obj.value("assets").toObject().value("js").toString();
-                    pc->playerSourceUrl = _playerSourceUrl;
-                    //qDebug() << __PRETTY_FUNCTION__ << _playerSourceUrl;
-                    const QUrl eurl("https://youtube.googleapis.com/v/" + pc->videoId);
-                    const QUrl url(QString("https://www.youtube.com/get_video_info?video_id=%1&el=embedded&eurl=%3&hl=en").
-                                   arg(pc->videoId).arg(eurl.toEncoded().data()));
-                    QNetworkRequest req = QNetworkRequest(url);
-                    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::SameOriginRedirectPolicy);
-                    QNetworkReply* reply = manager.get(req);
-
-                    QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, pc]() {
-                        reply->deleteLater();
-                        if (reply->error() == QNetworkReply::NoError){
-                            const QByteArray& data = reply->readAll();
-                            // now need to extract video_id value
-                            QUrlQuery parser(data);
-                            QJsonParseError error;
-                            //                        const QString& plResp = QUrl::fromPercentEncoding(parser.queryItemValue(QStringLiteral("player_response")).
-                            //                                                                          replace("\\u0026", "&").toUtf8());
-                            const QString& plResp = parser.queryItemValue(QStringLiteral("player_response"));//.replace("\\u0026", "&");
-                            //qWarning().noquote() << "player response" << plResp;
-                            QJsonDocument document = QJsonDocument::fromJson(QByteArray::fromPercentEncoding(plResp.toUtf8()), &error);
-                            if (error.error == QJsonParseError::NoError) {
-                                //qDebug() << "player response" << plResp;
-                                const QJsonObject& obj = document.object();
-                                const QJsonObject& playabilityStatusO = obj.value(QStringLiteral("playabilityStatus")).toObject();
-                                if (playabilityStatusO.value("status").toString().contains("error")) {
-                                    emit playerConfigChanged(pc);
-                                    return;
-                                }
-                                const QJsonObject& streamingDataO = obj.value(QStringLiteral("streamingData")).toObject();
-                                //qDebug().noquote() << QJsonDocument(streamingDataO).toJson();
-                                pc->succeed = true;
-                                pc->isLiveStream = obj.value("videoDetails").toObject().value("isLive").toBool(false);
-                                int _expsecs = streamingDataO.value("expiresInSeconds").toString().toInt();
-                                pc->validUntil = QDateTime::currentDateTime().addSecs(_expsecs);
-                                //qDebug() << _expsecs << pc->validUntil;
-                                if (pc->isLiveStream) {
-                                    pc->manifestUrl = streamingDataO.value("hlsManifestUrl").toString();
-                                } else {
-                                    pc->manifestUrl = streamingDataO.value("dashManifestUrl").toString();
-                                    pc->muxedStreamInfosUrlEncoded = parser.queryItemValue(QStringLiteral("url_encoded_fmt_stream_map"));
-                                    pc->adaptiveStreamInfosUrlEncoded = parser.queryItemValue(QStringLiteral("adaptive_fmts"));
-                                    //qDebug().noquote() << "pc->muxedStreamInfosUrlEncoded" << pc->muxedStreamInfosUrlEncoded;
-                                }
-                            } else {
-                                qWarning().noquote() << "Error parsing player_response json" << error.error << error.errorString() << plResp;
-                            }
-                        } else {
-                            qWarning() << "Youtube get video info error" << reply->error();
-                        }
-                        emit playerConfigChanged(pc);
-                    });
-                } else {
-                    qWarning().noquote() << "Error parsing embed json" << error.error << error.errorString() << embedJson;
-                    emit playerConfigChanged(pc);
-                }
-                break;
-            }
-        }
-        if (!script_found) {
-            qWarning() << "Not found script in embedded html page";
-            emit playerConfigChanged(pc);
-        }
-        embedReply->deleteLater();
-    });
+    QByteArray resp;
+    resp.append("HTTP/1.1 ");
+    resp.append(QByteArray::number(statusCode));
+    resp.append(' ');
+    resp.append(httpReasonPhrase(statusCode));
+    resp.append("\r\nContent-Type: text/plain\r\nContent-Length: ");
+    resp.append(QByteArray::number(message.size()));
+    resp.append("\r\nConnection: close\r\n\r\n");
+    resp.append(message);
+    socket->write(resp);
+    socket->disconnectFromHost();
 }
 
-/**
- * Tries to parse video ID from a YouTube video URL.
-*/
-
-QString YoutubeVideoUrlParser::parseVideoId(const QString& videoUrl)
+QString cleanSlackTitle(const QString &rawTitle)
 {
-    QRegularExpressionMatch match = m_youtubeIdRegular.match(videoUrl);
-    if (match.hasMatch() && !match.captured(1).isEmpty()) {
-        return match.captured(1);
+    QString title = rawTitle.trimmed();
+    // Strip Slack mrkdwn link wrapper: <https://...|Display Title>
+    if (title.startsWith(QLatin1Char('<')) && title.endsWith(QLatin1Char('>'))) {
+        const int pipeIdx = title.indexOf(QLatin1Char('|'));
+        if (pipeIdx > 0) {
+            title = title.mid(pipeIdx + 1, title.size() - pipeIdx - 2);
+        } else {
+            title = title.mid(1, title.size() - 2);
+        }
     }
-    match = m_youtubeIdShort.match(videoUrl);
-    if (match.hasMatch() && !match.captured(1).isEmpty()) {
-        return match.captured(1);
-    }
-    match = m_youtubeIdEmbed.match(videoUrl);
-    if (match.hasMatch() && !match.captured(1).isEmpty()) {
-        return match.captured(1);
+    return title.simplified().left(120);
+}
+
+QString detectJsRuntimeArg()
+{
+    static const struct { const char *name; const char *bin; } kRuntimes[] = {
+        { "deno", "deno" },
+        { "node", "node" },
+        { "bun", "bun" },
+        { "quickjs", "qjs" },
+    };
+    for (const auto &rt : kRuntimes) {
+        const QString path = QStandardPaths::findExecutable(QString::fromLatin1(rt.bin));
+        if (!path.isEmpty()) {
+            return QString::fromLatin1(rt.name) + QLatin1Char(':') + path;
+        }
     }
     return QString();
 }
 
-void YoutubeVideoUrlParser::checkContentLengthAndRedirections(const QUrl &url, YoutubeVideoUrlParser::MediaStreamInfo &msi)
+QString findYtDlpBinary()
 {
-    // make request anyway to check for redirected playable url
-    QList<QNetworkReply::RawHeaderPair> hdrPairs;
-    httpHeadSync(url, &manager, hdrPairs);
-    for (QNetworkReply::RawHeaderPair hdrPair : hdrPairs) {
-        if (hdrPair.first == "Content-Length") {
-            qint64 _contentLength = hdrPair.second.toLongLong();
-            if (_contentLength != msi.contentLength && _contentLength > 0)
-                msi.contentLength = _contentLength;
+    const QString appDir = QCoreApplication::applicationDirPath();
+    const QStringList candidates = {
+        QDir(appDir).filePath(QStringLiteral("yt-dlp")),
+        QDir(appDir).filePath(QStringLiteral("../libexec/yt-dlp")),
+        QDir::home().filePath(QStringLiteral(".local/bin/yt-dlp")),
+        QStandardPaths::findExecutable(QStringLiteral("yt-dlp"))
+    };
+    for (const QString &candidate : candidates) {
+        if (candidate.isEmpty()) {
+            continue;
         }
-        if (hdrPair.first == "Location") {
-            //redirected url
-            msi.playableUrl = QUrl(hdrPair.second);
-            qDebug() << "u2be redirected" << msi.playableUrl;
+        const QFileInfo fi(candidate);
+        if (fi.exists() && fi.isExecutable()) {
+            return fi.absoluteFilePath();
         }
     }
-    qDebug() << "content length" << msi.contentLength;
+    return QString();
 }
 
-void YoutubeVideoUrlParser::onPlayerConfigChanged(PlayerConfiguration *playerConfig)
+} // namespace
+
+YoutubeVideoUrlParser::YoutubeVideoUrlParser(QObject *parent)
+    : QObject(parent)
 {
-    if (!playerConfig)
-        return;
-    qDebug() << "Player config:"
-             << "is success:" << playerConfig->succeed
-             << playerConfig->videoId
-             << playerConfig->isLiveStream
-             << playerConfig->validUntil;
-    //             << playerConfig->muxedStreamInfosUrlEncoded
-    //             << playerConfig->adaptiveStreamInfosUrlEncoded;
-    if (!playerConfig->succeed) {
-        qWarning() << "Player config exctraction was not succeed";
-        return;
+    m_ytDlpPath = findYtDlpBinary();
+    if (!m_ytDlpPath.isEmpty()) {
+        qDebug() << "Using yt-dlp binary:" << m_ytDlpPath;
     }
+    m_webKitHelperPath = findWebKitHelperBinary();
 
-    //qDebug().noquote() << "muxed stream info" << playerConfig->muxedStreamInfosUrlEncoded;
-    // get muxed stream infos
-    // split by %2C whish is ',', because its percent encoded
-    const QStringList& muxedStreamInfoList = playerConfig->muxedStreamInfosUrlEncoded.split("%2C");
-    for (const auto muxedStreamInfo : muxedStreamInfoList) {
-        QUrlQuery streamInfoDic(muxedStreamInfo);
-        // Extract info
-        int itag = streamInfoDic.queryItemValue("itag").toInt();
-        QString url = streamInfoDic.queryItemValue("url");
-        percentDecode(url);
-        // Decipher signature if needed
-        QString signature = streamInfoDic.queryItemValue("s");
-        qDebug() << "signature (muxed): " << signature;
-        QUrl _url = url;
-        if (!signature.isEmpty()) {
-            // Get cipher operations
-            QList<QPair<QString, int>> cipherOperations = getCipherOperations(playerConfig);
-            // Decipher signature
-            decypher(signature, cipherOperations);
-            // Set the corresponding parameter in the URL
-            const QString& signatureParameter = streamInfoDic.hasQueryItem("sp") ?
-                        "signature" :
-                        streamInfoDic.queryItemValue("sp", QUrl::FullyDecoded);
+    m_youtubeIdRegular.setPattern(
+        QStringLiteral("(?:https?://)?(?:www\\.|m\\.|music\\.)?youtube\\.com/watch\\?(?:[^#\\s]*&)?v=([A-Za-z0-9_-]{11})(?:[&#/?]|$)"));
+    m_youtubeIdShort.setPattern(
+        QStringLiteral("(?:https?://)?(?:www\\.)?youtu\\.be/([A-Za-z0-9_-]{11})(?:[?#&/]|$)"));
+    m_youtubeIdEmbed.setPattern(
+        QStringLiteral("(?:https?://)?(?:www\\.)?youtube(?:-nocookie)?\\.com/embed/([A-Za-z0-9_-]{11})(?:[?#&/]|$)"));
+    m_youtubeIdShortsOrLive.setPattern(
+        QStringLiteral("(?:https?://)?(?:www\\.|m\\.)?youtube\\.com/(?:shorts|live)/([A-Za-z0-9_-]{11})(?:[?#&/]|$)"));
+}
 
-            // replace query with new signature
-            QUrlQuery _urlQuery(_url.query());
-            _urlQuery.addQueryItem(signatureParameter, signature);
-            _url.setQuery(_urlQuery);
+YoutubeVideoUrlParser::~YoutubeVideoUrlParser()
+{
+    for (auto it = m_inFlight.begin(); it != m_inFlight.end(); ++it) {
+        if (it.value()) {
+            it.value()->kill();
+            it.value()->waitForFinished(1000);
         }
-        MediaStreamInfo msi;
-        msi.playableUrl = _url;
-        // Try to extract content length, otherwise get it manually
-        msi.contentLength = QRegularExpression(QStringLiteral("clen=(\\d+)")).match(url).captured(1).toLongLong();
-        qDebug() << "content length from url" << msi.contentLength;
-        checkContentLengthAndRedirections(_url, msi);
-        // If content length is still not available - stream is gone or faulty
-        if (msi.contentLength <= 0)
-            continue;
-        QString containerType = streamInfoDic.queryItemValue(QStringLiteral("type"), QUrl::FullyDecoded);
-        percentDecode(containerType);
-        const QString& containerRaw = midInner(containerType, "/", ";");
-        const QString& codecsListRaw = midInner(containerType, QStringLiteral("codecs=\""), "\"");
-        const QStringList& codecsList = codecsListRaw.split(",+");
-        const QString& audioEncodingRaw = codecsList.last();
-        const QString& videoEncodingRaw = codecsList.first();
-        //qDebug().noquote() << "youtube encodings:" << audioEncodingRaw << videoEncodingRaw << codecsListRaw << containerType << containerRaw;
-
-
-        msi.itag = itag;
-        msi.container = parseContainer(containerRaw);
-        msi.acodec = parseAudioCodec(audioEncodingRaw);
-        msi.vcodec = videoEncodingRaw.contains(QStringLiteral("unknown")) ? YoutubeVideoCodec::Av1 : parseVideoCodec(videoEncodingRaw);
-        msi.quality = itagToQuality(itag);
-        if (msi.quality == UnknownQuality) {
-            qWarning().noquote() << "Unknown quality from itag" << msi.itag << "parsed from" << streamInfoDic.queryItemValue("itag", QUrl::FullyDecoded);
-        }
-        msi.videoQualityLabel = videoQualityToLabel(msi.quality);
-        msi.resolution = videoQualityToResolution(msi.quality);
-        playerConfig->streams.insert(itag, msi);
     }
+    m_inFlight.clear();
 
-    // Get adaptive stream infos
-    const QStringList& adaptiveStreamInfoList = playerConfig->adaptiveStreamInfosUrlEncoded.split(",");
-    //qDebug().noquote() << "adaptiveStreamInfoList" << adaptiveStreamInfoList;
-
-    for (const auto adaptiveStreamInfo : adaptiveStreamInfoList) {
-        QUrlQuery streamInfoDic(adaptiveStreamInfo);
-        MediaStreamInfo msi;
-        msi.itag = streamInfoDic.queryItemValue("itag", QUrl::FullyDecoded).toInt();
-        QString url = streamInfoDic.queryItemValue("url", QUrl::FullyDecoded);
-        percentDecode(url);
-        msi.bitrate = streamInfoDic.queryItemValue("bitrate", QUrl::FullyDecoded).toInt();
-        QString signature = streamInfoDic.queryItemValue("s", QUrl::FullyDecoded);
-        qDebug() << "signature (adaptive): " << signature;
-        QUrl _url = url;
-
-        if (!signature.isEmpty()) {
-            // Get cipher operations
-            QList<QPair<QString, int>> cipherOperations = getCipherOperations(playerConfig);
-            // Decipher signature
-            decypher(signature, cipherOperations);
-            // Set the corresponding parameter in the URL
-            const QString& signatureParameter = streamInfoDic.hasQueryItem("sp") ? "signature" : streamInfoDic.queryItemValue("sp");
-
-            // replace query with new signature
-            QUrlQuery _urlQuery(_url.query());
-            _urlQuery.addQueryItem(signatureParameter, signature);
-            _url.setQuery(_urlQuery);
+    if (m_webPlayerProcess) {
+        m_webPlayerProcess->terminate();
+        if (!m_webPlayerProcess->waitForFinished(1000)) {
+            m_webPlayerProcess->kill();
         }
-        msi.playableUrl = _url;
-        // Try to extract content length, otherwise get it manually
-        msi.contentLength = streamInfoDic.queryItemValue("clen", QUrl::FullyDecoded).toLongLong();
-        qDebug() << "content length from url" << msi.contentLength;
-        // make request anyway to check for redirected playable url
-        checkContentLengthAndRedirections(_url, msi);
-        // If content length is still not available - stream is gone or faulty
-        if (msi.contentLength <= 0)
-            continue;
-        QString containerType = streamInfoDic.queryItemValue("type", QUrl::FullyDecoded);
-        percentDecode(containerType);
-        const QString& containerRaw = midInner(containerType, "/", ";");
-        msi.container = parseContainer(containerRaw);
-        const QString& codecRaw = midInner(containerType, "codecs=\"", "\"");
-        if (containerType.startsWith("audio/", Qt::CaseInsensitive)) {
-            // audio only
-            msi.acodec = parseAudioCodec(codecRaw);
-            //qDebug() << "audio only" << msi.acodec << msi.container;
+    }
+#ifdef SLAQ_HAS_QTWEBENGINE
+    if (m_webEnginePlayer) {
+        m_webEnginePlayer->close();
+        delete m_webEnginePlayer;
+    }
+#endif
+}
+
+bool YoutubeVideoUrlParser::isValidVideoId(const QString &videoId)
+{
+    if (videoId.size() != 11) {
+        return false;
+    }
+    for (QChar ch : videoId) {
+        const ushort u = ch.unicode();
+        const bool ok = (u >= 'a' && u <= 'z')
+                        || (u >= 'A' && u <= 'Z')
+                        || (u >= '0' && u <= '9')
+                        || u == '-' || u == '_';
+        if (!ok) {
+            return false;
+        }
+    }
+    return true;
+}
+
+QString YoutubeVideoUrlParser::findWebKitHelperBinary()
+{
+#ifdef SLAQ_HAS_WEBKITGTK_HELPER
+    const QString appDir = QCoreApplication::applicationDirPath();
+    const QStringList candidates = {
+        QDir(appDir).filePath(QStringLiteral("slaq-login-helper")),
+        QDir(appDir).filePath(QStringLiteral("../libexec/slaq-login-helper")),
+        QStandardPaths::findExecutable(QStringLiteral("slaq-login-helper"))
+    };
+    for (const QString &candidate : candidates) {
+        if (!candidate.isEmpty()) {
+            const QFileInfo fi(candidate);
+            if (fi.exists() && fi.isExecutable()) {
+                return fi.absoluteFilePath();
+            }
+        }
+    }
+#endif
+    return QString();
+}
+
+bool YoutubeVideoUrlParser::webPlayerAvailable() const
+{
+#ifdef SLAQ_HAS_WEBKITGTK_HELPER
+    if (!m_webKitHelperPath.isEmpty()) {
+        return true;
+    }
+#endif
+#ifdef SLAQ_HAS_QTWEBENGINE
+    return true;
+#else
+    return false;
+#endif
+}
+
+QDateTime YoutubeVideoUrlParser::extractExpiry(const QUrl &url)
+{
+    const QUrlQuery query(url);
+    bool ok = false;
+    const qint64 expireEpoch = query.queryItemValue(QStringLiteral("expire")).toLongLong(&ok);
+    if (ok && expireEpoch > QDateTime::currentSecsSinceEpoch() + 60) {
+        return QDateTime::fromSecsSinceEpoch(expireEpoch);
+    }
+    return QDateTime::currentDateTime().addSecs(kDefaultStreamTtlSecs);
+}
+
+QString YoutubeVideoUrlParser::generateToken()
+{
+    QByteArray raw(16, Qt::Uninitialized);
+    QRandomGenerator::system()->fillRange(reinterpret_cast<quint32 *>(raw.data()), 4);
+    return QString::fromLatin1(raw.toHex());
+}
+
+bool YoutubeVideoUrlParser::ensureProxyServer()
+{
+    if (m_proxyServer != nullptr && m_proxyServer->isListening()) {
+        return true;
+    }
+    if (m_proxyNam == nullptr) {
+        m_proxyNam = new QNetworkAccessManager(this);
+    }
+    if (m_proxyServer == nullptr) {
+        m_proxyServer = new QTcpServer(this);
+        connect(m_proxyServer, &QTcpServer::newConnection,
+                this, &YoutubeVideoUrlParser::handleProxyConnection);
+    }
+    if (!m_proxyServer->listen(QHostAddress::LocalHost, 0)) {
+        qWarning() << "Failed to start local YouTube media proxy:" << m_proxyServer->errorString();
+        return false;
+    }
+    return true;
+}
+
+void YoutubeVideoUrlParser::pruneExpiredRoutes()
+{
+    const QDateTime now = QDateTime::currentDateTime();
+    for (auto it = m_proxyRoutes.begin(); it != m_proxyRoutes.end();) {
+        if (it->validUntil <= now) {
+            it = m_proxyRoutes.erase(it);
         } else {
-            // video only
-
-            // Extract video encoding
-            msi.vcodec = codecRaw.compare("unknown", Qt::CaseInsensitive) == 0 ? Av1 : parseVideoCodec(codecRaw);
-            // Extract video quality label and video quality
-            const QString& videoQualityLabel = streamInfoDic.queryItemValue("quality_label", QUrl::FullyDecoded);
-            msi.quality = videoQualityFromLabel(videoQualityLabel);
-            if (msi.quality == UnknownQuality) {
-                qWarning().noquote() << "Unknown quality from label" << videoQualityLabel;
-            }
-
-            // Extract resolution
-            const QStringList& sizeList = streamInfoDic.queryItemValue("size", QUrl::FullyDecoded).split("x");
-            if (sizeList.size() == 2) {
-                int width = sizeList.at(0).toInt();
-                int height = sizeList.at(1).toInt();
-                msi.resolution = QSize(width, height);
-            }
-            // Extract framerate
-            msi.framerate = streamInfoDic.queryItemValue("fps", QUrl::FullyDecoded).toInt();
-            //qDebug() << "video only" << msi.vcodec << msi.container << msi.quality << msi.resolution << "fps:" << msi.framerate << streamInfoDic.toString(QUrl::FullyDecoded);
-        }
-        // distinguish audio only or video only bycheck audio or video codec is set
-        playerConfig->streams.insert(msi.itag, msi);
-    }
-
-    // Parse dash manifest. Dash mainfest set only for non live streams
-    if (!playerConfig->isLiveStream && !playerConfig->manifestUrl.isEmpty()) {
-        // Extract signature
-        QString dashManifestUrl = playerConfig->manifestUrl;
-        QUrl _url = dashManifestUrl;
-        QString signature = QRegularExpression("/s/(.*?)(?:/|$)").match(dashManifestUrl).captured(1);
-
-        // Decipher signature if needed
-        if (!signature.isEmpty()) {
-            // Get cipher operations
-            QList<QPair<QString, int>> cipherOperations = getCipherOperations(playerConfig);
-            // Decipher signature
-            decypher(signature, cipherOperations);
-
-            // replace query with new signature
-            QUrlQuery _urlQuery(_url.query());
-            _urlQuery.addQueryItem("signature", signature);
-            _url.setQuery(_urlQuery);
-        }
-        QList<QNetworkReply::RawHeaderPair> hdrPairs;
-        const QByteArray& dashManifestXml = httpGetSync(_url, &manager, hdrPairs);
-        //qDebug().noquote().nospace() << "dashManifestXml:" << dashManifestXml;
-        QXmlStreamReader dashXml(dashManifestXml);
-        dashXml.setNamespaceProcessing(false);
-        while (!dashXml.atEnd()) {
-            dashXml.readNext();
-            if (dashXml.tokenType() == QXmlStreamReader::StartElement && dashXml.name() == QStringLiteral("Representation")) {
-                bool _isvalid = true; //consider as valid. Check for sourceUrl attribute later
-                bool _isaudio = false;
-                MediaStreamInfo _msi;
-                _msi.itag = dashXml.attributes().value("id").toInt();
-                _msi.bitrate = dashXml.attributes().value("bandwidth").toInt();
-                int _w = dashXml.attributes().value("width").toInt();
-                int _h = dashXml.attributes().value("height").toInt();
-                _msi.resolution = QSize(_w, _h);
-                QString codec = dashXml.attributes().value("codecs").toString();
-
-                while (!dashXml.atEnd() && !dashXml.hasError()
-                       && !(dashXml.tokenType() == QXmlStreamReader::EndElement && dashXml.name() == QStringLiteral("Representation"))) {
-                    dashXml.readNext();
-                    if (dashXml.tokenType() == QXmlStreamReader::StartElement && dashXml.name() == QStringLiteral("AudioChannelConfiguration")) {
-                        _isaudio = true;
-                    }
-                    if (dashXml.tokenType() == QXmlStreamReader::StartElement && dashXml.name() == QStringLiteral("Initialization")) {
-                        if (dashXml.attributes().value("sourceURL").contains(QLatin1String("sq/"))) {
-                            _isvalid = false;
-                        }
-                    }
-                    if (dashXml.tokenType() == QXmlStreamReader::StartElement && dashXml.name() == QStringLiteral("BaseURL")) {
-                        dashXml.readNext();
-                        _msi.playableUrl = QUrl(QByteArray::fromPercentEncoding(dashXml.text().toUtf8()));
-                        _msi.contentLength = QRegularExpression("clen[/=](\\d+)").match(_msi.playableUrl.toString()).captured(1).toInt();
-                        const QString& containerRaw = QRegularExpression("mime[/=]\\w*%2F([\\w\\d]*)").match(_msi.playableUrl.toString()).captured(1);
-                        _msi.container = parseContainer(containerRaw);
-
-                        //qDebug() << "playable url" << _msi.playableUrl;
-                    }
-                }
-                if (_isvalid) {
-                    if (_isaudio)
-                        _msi.acodec = parseAudioCodec(codec);
-                    else
-                        _msi.vcodec = parseVideoCodec(codec);
-                    _msi.quality = itagToQuality(_msi.itag);
-                    playerConfig->streams.insert(_msi.itag, _msi);
-                }
-            }
+            ++it;
         }
     }
-    pickBestPossibleVideo(playerConfig);
-    dump(playerConfig);
 }
 
-QList<QPair<QString, int>> YoutubeVideoUrlParser::getCipherOperations(PlayerConfiguration *playerConfig)
+QUrl YoutubeVideoUrlParser::registerProxyRoute(const QUrl &upstreamUrl,
+                                               const QMap<QByteArray, QByteArray> &headers,
+                                               const QDateTime &validUntil,
+                                               const QString &ext,
+                                               bool isHls)
 {
-    if (!playerConfig)
-        return QList<QPair<QString, int>>();
-    // If already in cache - return
-    if (!m_cipherCache.contains(playerConfig->playerSourceUrl))
-        return m_cipherCache.value(playerConfig->playerSourceUrl);
-
-    QList<QPair<QString, int>> operations;
-    QList<QNetworkReply::RawHeaderPair> _hdrPairs;
-    const QByteArray& playerSource = httpGetSync(playerConfig->playerSourceUrl, &manager, _hdrPairs);
-    if (playerSource.isEmpty()) {
-        qWarning() << "Youtube player source is empty:" << playerConfig->playerSourceUrl;
-        return operations;;
+    if (!ensureProxyServer()) {
+        return upstreamUrl;
     }
-    //    const QString& deciphererFuncName = QRegularExpression("\\bc\\s*&&\\s*d\\.set\\([^,]+,\\s*(?:encodeURIComponent\\s*\\()?\\s*([\\w$]+)\\(").
-    //            match(playerSource).captured(1);
-    const QString& deciphererFuncName = QRegularExpression("(\\w+)=function\\(\\w+\\){(\\w+)=\\2\\.split\\(\\x22{2}\\);.*?return\\s+\\2\\.join\\(\\x22{2}\\)}").
-            match(playerSource).captured(1);
+    pruneExpiredRoutes();
 
-    if (deciphererFuncName.isEmpty()) {
-        qWarning() << "Youtube cant find decipherer function name";
-        return operations;;
+    QString safeExt;
+    for (QChar ch : ext) {
+        if (ch.isLetterOrNumber()) {
+            safeExt.append(ch.toLower());
+        }
     }
-    const QString& deciphererFuncBody = QRegularExpression("(?!h\\.)" + QRegularExpression::escape(deciphererFuncName) + "=function\\(\\w+\\)\\{(.*?)\\}").
-            match(playerSource).captured(1);
-
-    if (deciphererFuncBody.isEmpty()) {
-        qWarning() << "Youtube cant find decipherer function body";
-        return operations;;
+    if (safeExt.isEmpty()) {
+        safeExt = isHls ? QStringLiteral("m3u8") : QStringLiteral("mp4");
     }
 
-    QString reverseFuncName;
-    QString sliceFuncName;
-    QString swapFuncName;
-    const QStringList& cypherStatements = deciphererFuncBody.split(";");
+    const QString token = generateToken();
+    ProxyRoute route;
+    route.upstreamUrl = upstreamUrl;
+    route.headers = headers;
+    route.validUntil = validUntil;
+    route.isHls = isHls;
+    m_proxyRoutes.insert(token, route);
 
-    for (const QString& statement : cypherStatements) {
-        if (!reverseFuncName.isEmpty() &&
-                !sliceFuncName.isEmpty() &&
-                !swapFuncName.isEmpty())
+    return QUrl(QStringLiteral("http://127.0.0.1:%1/%2.%3")
+                    .arg(m_proxyServer->serverPort())
+                    .arg(token, safeExt));
+}
+
+void YoutubeVideoUrlParser::handleProxyConnection()
+{
+    while (QTcpSocket *socket = m_proxyServer->nextPendingConnection()) {
+        auto buffer = QSharedPointer<QByteArray>::create();
+        auto handled = QSharedPointer<bool>::create(false);
+
+        connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+        connect(socket, &QTcpSocket::readyRead, this, [this, socket, buffer, handled]() {
+            if (*handled) {
+                return;
+            }
+            buffer->append(socket->readAll());
+            const int headerEnd = buffer->indexOf("\r\n\r\n");
+            if (headerEnd < 0) {
+                if (buffer->size() > kMaxProxyHeaderBytes) {
+                    *handled = true;
+                    writeSimpleHttpError(socket, 400, QByteArrayLiteral("Header too large"));
+                }
+                return;
+            }
+            *handled = true;
+            serveProxyRequest(socket, buffer->left(headerEnd));
+        });
+    }
+}
+
+void YoutubeVideoUrlParser::serveProxyRequest(QTcpSocket *socket, const QByteArray &rawRequest)
+{
+    const QList<QByteArray> lines = rawRequest.split('\n');
+    if (lines.isEmpty()) {
+        writeSimpleHttpError(socket, 400, QByteArrayLiteral("Empty request"));
+        return;
+    }
+
+    const QList<QByteArray> reqLine = lines.first().trimmed().split(' ');
+    if (reqLine.size() < 2) {
+        writeSimpleHttpError(socket, 400, QByteArrayLiteral("Malformed request line"));
+        return;
+    }
+
+    const QByteArray method = reqLine.at(0).toUpper();
+    if (method != "GET" && method != "HEAD") {
+        writeSimpleHttpError(socket, 405, QByteArrayLiteral("Method Not Allowed"));
+        return;
+    }
+
+    QString path = QString::fromLatin1(reqLine.at(1));
+    const int queryPos = path.indexOf(QLatin1Char('?'));
+    if (queryPos >= 0) {
+        path.truncate(queryPos);
+    }
+    if (path.startsWith(QLatin1Char('/'))) {
+        path.remove(0, 1);
+    }
+    const int dotPos = path.indexOf(QLatin1Char('.'));
+    const QString token = dotPos >= 0 ? path.left(dotPos) : path;
+
+    const auto it = m_proxyRoutes.constFind(token);
+    if (it == m_proxyRoutes.constEnd() || it->validUntil <= QDateTime::currentDateTime()) {
+        writeSimpleHttpError(socket, 404, QByteArrayLiteral("Stream expired or not found"));
+        return;
+    }
+
+    const ProxyRoute route = it.value();
+
+    // Extract client Range header for seeking
+    QByteArray rangeHeader;
+    for (int i = 1; i < lines.size(); ++i) {
+        const QByteArray line = lines.at(i).trimmed();
+        const int colon = line.indexOf(':');
+        if (colon <= 0) {
+            continue;
+        }
+        const QByteArray key = line.left(colon).trimmed().toLower();
+        if (key == "range") {
+            rangeHeader = line.mid(colon + 1).trimmed();
             break;
-        const QString& calledFuncName = QRegularExpression("\\w+(?:.|\\[)(\\""?\\w+(?:\\"")?)\\]?\\(").match(statement).captured(1);
-        if (calledFuncName.isEmpty())
-            continue;
-        // Determine cipher function names by signature
-        const QString escapedCalled = QRegularExpression::escape(calledFuncName);
-        if (QRegularExpression(escapedCalled + ":\\bfunction\\b\\(\\w+\\)").match(playerSource).hasMatch()) {
-            reverseFuncName = calledFuncName;
-        } else if (QRegularExpression(escapedCalled + ":\\bfunction\\b\\([a],b\\).(\\breturn\\b)?.?\\w+\\.").match(playerSource).hasMatch()) {
-            sliceFuncName = calledFuncName;
-        } else if (QRegularExpression(escapedCalled + ":\\bfunction\\b\\(\\w+\\,\\w\\).\\bvar\\b.\\bc=a\\b").match(playerSource).hasMatch()) {
-            swapFuncName = calledFuncName;
         }
     }
-    // Analyze cipher function calls to determine their order and parameters
-    for (const QString& statement : cypherStatements) {
 
-        // Get the name of the function called in this statement
-        const QString& calledFuncName = QRegularExpression("\\w+(?:.|\\[)(\\""?\\w+(?:\\"")?)\\]?\\(").match(statement).captured(1);
-        if (calledFuncName.isEmpty())
+    dispatchProxyUpstream(socket, method, route, rangeHeader, 0);
+}
+
+void YoutubeVideoUrlParser::dispatchProxyUpstream(QTcpSocket *socket,
+                                                  const QByteArray &method,
+                                                  const ProxyRoute &route,
+                                                  const QByteArray &rangeHeader,
+                                                  int attempt)
+{
+    if (socket == nullptr || socket->state() != QAbstractSocket::ConnectedState) {
+        return;
+    }
+
+    QNetworkRequest upstreamReq(route.upstreamUrl);
+    upstreamReq.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                             QNetworkRequest::NoLessSafeRedirectPolicy);
+    upstreamReq.setTransferTimeout(30000);
+    for (auto hIt = route.headers.constBegin(); hIt != route.headers.constEnd(); ++hIt) {
+        const QByteArray lowerKey = hIt.key().toLower();
+        if (lowerKey == "host" || lowerKey == "connection" || lowerKey == "content-length"
+            || lowerKey == "accept-encoding" || lowerKey == "range") {
             continue;
-        // Reverse operation
-        if (calledFuncName == reverseFuncName) {
-            operations.append(QPair<QString, int>("reverse", 0));
-        } else if (calledFuncName == sliceFuncName) {
-            int index = QRegularExpression("\\(\\w+,(\\d+)\\)").match(statement).captured(1).toInt();
-            operations.append(QPair<QString, int>("slice", index));
-        } else if (calledFuncName == swapFuncName) {
-            int index = QRegularExpression("\\(\\w+,(\\d+)\\)").match(statement).captured(1).toInt();
-            operations.append(QPair<QString, int>("swap", index));
+        }
+        upstreamReq.setRawHeader(hIt.key(), hIt.value());
+    }
+    upstreamReq.setRawHeader("Accept-Encoding", "identity");
+    if (!rangeHeader.isEmpty() && !route.isHls) {
+        upstreamReq.setRawHeader("Range", rangeHeader);
+    }
+
+    QNetworkReply *reply = (method == "HEAD")
+                               ? m_proxyNam->head(upstreamReq)
+                               : m_proxyNam->get(upstreamReq);
+    reply->setReadBufferSize(kProxyReadBufferSize);
+
+    QPointer<QTcpSocket> sockPtr(socket);
+    QPointer<QNetworkReply> replyPtr(reply);
+
+    connect(socket, &QTcpSocket::disconnected, reply, [replyPtr]() {
+        if (replyPtr && replyPtr->isRunning()) {
+            replyPtr->abort();
+        }
+    });
+
+    if (route.isHls && method == "GET") {
+        // Rewrite upstream URLs inside HLS playlist so segment requests also get yt-dlp's headers
+        connect(reply, &QNetworkReply::finished, this, [this, sockPtr, replyPtr, method, route, rangeHeader, attempt]() {
+            if (!replyPtr) {
+                return;
+            }
+            const int status = replyPtr->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            const QByteArray body = replyPtr->readAll();
+            const QUrl baseUrl = replyPtr->url();
+            replyPtr->deleteLater();
+            if (!sockPtr || sockPtr->state() != QAbstractSocket::ConnectedState) {
+                return;
+            }
+            if (status == 403 && attempt < 2) {
+                const int delayMs = (attempt == 0) ? 2500 : 3000;
+                qDebug() << "YouTube HLS proxy got 403; retrying after" << delayMs << "ms warmup";
+                QTimer::singleShot(delayMs, this, [this, sockPtr, method, route, rangeHeader, attempt]() {
+                    dispatchProxyUpstream(sockPtr, method, route, rangeHeader, attempt + 1);
+                });
+                return;
+            }
+            if (status < 200 || status >= 300) {
+                writeSimpleHttpError(sockPtr, status > 0 ? status : 502, QByteArrayLiteral("Upstream HLS error"));
+                return;
+            }
+            QByteArray rewritten;
+            const QList<QByteArray> playlistLines = body.split('\n');
+            for (const QByteArray &rawLine : playlistLines) {
+                const QByteArray trimmed = rawLine.trimmed();
+                if (trimmed.isEmpty() || trimmed.startsWith('#')) {
+                    rewritten.append(trimmed);
+                    rewritten.append('\n');
+                } else {
+                    const QUrl resolved = baseUrl.resolved(QUrl(QString::fromUtf8(trimmed)));
+                    const bool nestedHls = resolved.path().endsWith(QStringLiteral(".m3u8"), Qt::CaseInsensitive);
+                    const QUrl proxied = registerProxyRoute(resolved, route.headers, route.validUntil,
+                                                            nestedHls ? QStringLiteral("m3u8") : QStringLiteral("ts"),
+                                                            nestedHls);
+                    rewritten.append(proxied.toEncoded());
+                    rewritten.append('\n');
+                }
+            }
+            QByteArray header;
+            header.append("HTTP/1.1 200 OK\r\n");
+            header.append("Content-Type: application/vnd.apple.mpegurl\r\n");
+            header.append("Content-Length: ");
+            header.append(QByteArray::number(rewritten.size()));
+            header.append("\r\nConnection: close\r\n\r\n");
+            sockPtr->write(header);
+            sockPtr->write(rewritten);
+            sockPtr->disconnectFromHost();
+        });
+        return;
+    }
+
+    auto headersSent = QSharedPointer<bool>::create(false);
+    auto retrying = QSharedPointer<bool>::create(false);
+
+    auto sendHeadersIfReady = [this, sockPtr, replyPtr, headersSent, retrying, method, route, rangeHeader, attempt]() {
+        if (*headersSent || *retrying || !sockPtr || !replyPtr
+            || sockPtr->state() != QAbstractSocket::ConnectedState) {
+            return;
+        }
+        const QVariant statusVar = replyPtr->attribute(QNetworkRequest::HttpStatusCodeAttribute);
+        if (!statusVar.isValid()) {
+            return;
+        }
+        const int status = statusVar.toInt();
+        // Skip intermediate 3xx redirects handled automatically by QNetworkAccessManager
+        if (status >= 300 && status < 400) {
+            return;
+        }
+        // YouTube enforces a ~4s warmup delay on freshly minted TVHTML5/web stream URLs
+        // before googlevideo.com accepts them (returning HTTP 403 until then).
+        if (status == 403 && attempt < 2) {
+            *retrying = true;
+            const int delayMs = (attempt == 0) ? 2500 : 3000;
+            qDebug() << "YouTube proxy upstream HTTP 403 for" << replyPtr->url().host()
+                     << "- waiting" << delayMs << "ms for YouTube stream warmup (attempt" << (attempt + 1) << ")";
+            replyPtr->abort();
+            QTimer::singleShot(delayMs, this, [this, sockPtr, method, route, rangeHeader, attempt]() {
+                dispatchProxyUpstream(sockPtr, method, route, rangeHeader, attempt + 1);
+            });
+            return;
+        }
+        if (status >= 400) {
+            qWarning() << "YouTube proxy upstream HTTP" << status << "for" << replyPtr->url().host();
+        }
+        *headersSent = true;
+        QByteArray header;
+        header.append("HTTP/1.1 ");
+        header.append(QByteArray::number(status));
+        header.append(' ');
+        header.append(httpReasonPhrase(status));
+        header.append("\r\n");
+
+        const QByteArray contentType = replyPtr->rawHeader("Content-Type");
+        header.append("Content-Type: ");
+        header.append(contentType.isEmpty() ? QByteArrayLiteral("video/mp4") : contentType);
+        header.append("\r\n");
+
+        const QByteArray contentLength = replyPtr->rawHeader("Content-Length");
+        if (!contentLength.isEmpty()) {
+            header.append("Content-Length: ");
+            header.append(contentLength);
+            header.append("\r\n");
+        }
+        const QByteArray contentRange = replyPtr->rawHeader("Content-Range");
+        if (!contentRange.isEmpty()) {
+            header.append("Content-Range: ");
+            header.append(contentRange);
+            header.append("\r\n");
+        }
+        header.append("Accept-Ranges: bytes\r\n");
+        header.append("Connection: close\r\n\r\n");
+        sockPtr->write(header);
+    };
+
+    connect(reply, &QNetworkReply::metaDataChanged, this, sendHeadersIfReady);
+
+    auto pumpData = [sockPtr, replyPtr, headersSent, retrying, sendHeadersIfReady]() {
+        if (*retrying || !sockPtr || !replyPtr || sockPtr->state() != QAbstractSocket::ConnectedState) {
+            return;
+        }
+        sendHeadersIfReady();
+        if (!*headersSent || *retrying) {
+            return;
+        }
+        // Apply backpressure so fast upstream downloads don't buffer unbounded data in RAM
+        if (sockPtr->bytesToWrite() > 1024 * 1024) {
+            return;
+        }
+        const QByteArray chunk = replyPtr->read(kProxyReadBufferSize);
+        if (!chunk.isEmpty()) {
+            sockPtr->write(chunk);
+        }
+    };
+
+    connect(reply, &QNetworkReply::readyRead, this, pumpData);
+    connect(socket, &QTcpSocket::bytesWritten, this, [pumpData](qint64) {
+        pumpData();
+    });
+
+    connect(reply, &QNetworkReply::finished, this, [sockPtr, replyPtr, headersSent, retrying, sendHeadersIfReady]() {
+        if (!replyPtr) {
+            return;
+        }
+        if (*retrying) {
+            replyPtr->deleteLater();
+            return;
+        }
+        if (sockPtr && sockPtr->state() == QAbstractSocket::ConnectedState) {
+            if (!*headersSent) {
+                const QVariant statusVar = replyPtr->attribute(QNetworkRequest::HttpStatusCodeAttribute);
+                if (statusVar.isValid()) {
+                    sendHeadersIfReady();
+                    if (*retrying) {
+                        replyPtr->deleteLater();
+                        return;
+                    }
+                } else {
+                    writeSimpleHttpError(sockPtr, 502, replyPtr->errorString().toUtf8());
+                    replyPtr->deleteLater();
+                    return;
+                }
+            }
+            const QByteArray remaining = replyPtr->readAll();
+            if (!remaining.isEmpty()) {
+                sockPtr->write(remaining);
+            }
+            sockPtr->disconnectFromHost();
+        }
+        replyPtr->deleteLater();
+    });
+}
+
+QString YoutubeVideoUrlParser::parseVideoId(const QString &videoUrl) const
+{
+    if (videoUrl.isEmpty()) {
+        return QString();
+    }
+    const QRegularExpression *patterns[] = {
+        &m_youtubeIdRegular,
+        &m_youtubeIdShort,
+        &m_youtubeIdEmbed,
+        &m_youtubeIdShortsOrLive
+    };
+    for (const QRegularExpression *re : patterns) {
+        const QRegularExpressionMatch match = re->match(videoUrl);
+        if (match.hasMatch()) {
+            const QString id = match.captured(1);
+            if (isValidVideoId(id)) {
+                return id;
+            }
         }
     }
-    m_cipherCache[playerConfig->playerSourceUrl] = operations;
-    return operations;
+    return QString();
 }
 
-YoutubeVideoUrlParser::YoutubeContainer YoutubeVideoUrlParser::parseContainer(const QString &container)
+bool YoutubeVideoUrlParser::isYoutubeUrl(const QString &videoUrl) const
 {
-    if (container.contains("mp4", Qt::CaseInsensitive))
-        return YoutubeContainer::Mp4;
-    if (container.contains("webm", Qt::CaseInsensitive))
-        return YoutubeContainer::WebM;
-    if (container.contains("3gpp", Qt::CaseInsensitive))
-        return YoutubeContainer::Tgpp;
-    return YoutubeContainer::UnknownContainer;
+    return !parseVideoId(videoUrl).isEmpty();
 }
 
-YoutubeVideoUrlParser::YoutubeAudioCodec YoutubeVideoUrlParser::parseAudioCodec(const QString &codec)
+QUrl YoutubeVideoUrlParser::thumbnailUrl(const QString &videoId) const
 {
-    if (codec.contains("mp4a", Qt::CaseInsensitive))
-        return YoutubeAudioCodec::Aac;
-    if (codec.contains("vorbis", Qt::CaseInsensitive))
-        return YoutubeAudioCodec::Vorbis;
-    if (codec.contains("opus", Qt::CaseInsensitive))
-        return YoutubeAudioCodec::Opus;
-    return YoutubeAudioCodec::UnknownACodec;
-
+    if (!isValidVideoId(videoId)) {
+        return QUrl();
+    }
+    return QUrl(QStringLiteral("https://i.ytimg.com/vi/%1/hqdefault.jpg").arg(videoId));
 }
 
-YoutubeVideoUrlParser::YoutubeVideoCodec YoutubeVideoUrlParser::parseVideoCodec(const QString &codec)
+bool YoutubeVideoUrlParser::isNotExpired(const QString &videoId) const
 {
-    if (codec.contains("mp4v", Qt::CaseInsensitive))
-        return YoutubeVideoCodec::Mp4V;
-    if (codec.contains("avc1", Qt::CaseInsensitive))
-        return YoutubeVideoCodec::H264;
-    if (codec.contains("vp8", Qt::CaseInsensitive))
-        return YoutubeVideoCodec::Vp8;
-    if (codec.contains("vp9", Qt::CaseInsensitive))
-        return YoutubeVideoCodec::Vp9;
-    if (codec.contains("av01", Qt::CaseInsensitive))
-        return YoutubeVideoCodec::Av1;
-    return YoutubeVideoCodec::UnknownVCodec;
-
+    const auto it = m_cache.constFind(videoId);
+    if (it == m_cache.constEnd()) {
+        return false;
+    }
+    return it->validUntil > QDateTime::currentDateTime().addSecs(60);
 }
 
-YoutubeVideoUrlParser::YoutubeVideoQuality YoutubeVideoUrlParser::itagToQuality(int itag)
+int YoutubeVideoUrlParser::expiredIn(const QString &videoId) const
 {
-    static QMap<int, YoutubeVideoQuality> itagToVideoQualityMap =
-    {
-        {5, Low144},
-        {6, Low240},
-        {13, Low144},
-        {17, Low144},
-        {18, Medium360},
-        {22, High720},
-        {34, Medium360},
-        {35, Medium480},
-        {36, Low240},
-        {37, High1080},
-        {38, High3072},
-        {43, Medium360},
-        {44, Medium480},
-        {45, High720},
-        {46, High1080},
-        {59, Medium480},
-        {78, Medium480},
-        {82, Medium360},
-        {83, Medium480},
-        {84, High720},
-        {85, High1080},
-        {91, Low144},
-        {92, Low240},
-        {93, Medium360},
-        {94, Medium480},
-        {95, High720},
-        {96, High1080},
-        {100, Medium360},
-        {101, Medium480},
-        {102, High720},
-        {132, Low240},
-        {151, Low144},
-        {133, Low240},
-        {134, Medium360},
-        {135, Medium480},
-        {136, High720},
-        {137, High1080},
-        {138, High4320},
-        {160, Low144},
-        {212, Medium480},
-        {213, Medium480},
-        {214, High720},
-        {215, High720},
-        {216, High1080},
-        {217, High1080},
-        {264, High1440},
-        {266, High2160},
-        {298, High720},
-        {299, High1080},
-        {399, High1080},
-        {398, High720},
-        {397, Medium480},
-        {396, Medium360},
-        {395, Low240},
-        {394, Low144},
-        {167, Medium360},
-        {168, Medium480},
-        {169, High720},
-        {170, High1080},
-        {218, Medium480},
-        {219, Medium480},
-        {242, Low240},
-        {243, Medium360},
-        {244, Medium480},
-        {245, Medium480},
-        {246, Medium480},
-        {247, High720},
-        {248, High1080},
-        {271, High1440},
-        {272, High2160},
-        {278, Low144},
-        {302, High720},
-        {303, High1080},
-        {308, High1440},
-        {313, High2160},
-        {315, High2160},
-        {330, Low144},
-        {331, Low240},
-        {332, Medium360},
-        {333, Medium480},
-        {334, High720},
-        {335, High1080},
-        {336, High1440},
-        {337, High2160}
+    const auto it = m_cache.constFind(videoId);
+    if (it == m_cache.constEnd()) {
+        return 0;
+    }
+    const qint64 secs = QDateTime::currentDateTime().secsTo(it->validUntil);
+    return secs > 0 ? static_cast<int>(secs) : 0;
+}
+
+void YoutubeVideoUrlParser::requestVideoUrl(const QString &videoId)
+{
+    if (!isValidVideoId(videoId)) {
+        emit urlError(videoId, tr("Invalid YouTube video ID"));
+        return;
+    }
+
+    if (isNotExpired(videoId)) {
+        emit urlParsed(videoId, m_cache.value(videoId).proxyUrl);
+        return;
+    }
+
+    if (m_inFlight.contains(videoId) && m_inFlight.value(videoId)) {
+        return;
+    }
+
+    if (m_ytDlpPath.isEmpty()) {
+        emit urlError(videoId, tr("yt-dlp is not installed"));
+        return;
+    }
+
+    startYtDlpResolve(videoId, false);
+}
+
+void YoutubeVideoUrlParser::startYtDlpResolve(const QString &videoId, bool useFallbackClients)
+{
+    auto *proc = new QProcess(this);
+    m_inFlight.insert(videoId, proc);
+
+    auto *timeoutTimer = new QTimer(proc);
+    timeoutTimer->setSingleShot(true);
+    connect(timeoutTimer, &QTimer::timeout, proc, [proc, videoId]() {
+        if (proc->state() != QProcess::NotRunning) {
+            qWarning() << "yt-dlp timed out for" << videoId;
+            proc->kill();
+        }
+    });
+
+    connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+            this, [this, proc, videoId, useFallbackClients](int exitCode, QProcess::ExitStatus exitStatus) {
+        m_inFlight.remove(videoId);
+        const QByteArray stdOut = proc->readAllStandardOutput().trimmed();
+        const QString stdErr = QString::fromUtf8(proc->readAllStandardError()).trimmed();
+        proc->deleteLater();
+
+        if (exitStatus != QProcess::NormalExit || exitCode != 0) {
+            QString errMsg = stdErr.section(QLatin1Char('\n'), -1).trimmed();
+            if (errMsg.isEmpty()) {
+                errMsg = tr("Failed to resolve YouTube stream");
+            }
+            if (!useFallbackClients) {
+                qDebug() << "yt-dlp default clients failed for" << videoId << "(" << errMsg << "), retrying fallback clients";
+                startYtDlpResolve(videoId, true);
+                return;
+            }
+            qWarning() << "yt-dlp failed for" << videoId << ":" << errMsg;
+            emit urlError(videoId, errMsg);
+            return;
+        }
+
+        QJsonParseError parseErr;
+        const QJsonDocument doc = QJsonDocument::fromJson(stdOut, &parseErr);
+        if (parseErr.error != QJsonParseError::NoError || !doc.isObject()) {
+            if (!useFallbackClients) {
+                startYtDlpResolve(videoId, true);
+                return;
+            }
+            emit urlError(videoId, tr("Invalid yt-dlp metadata response"));
+            return;
+        }
+
+        const QJsonObject obj = doc.object();
+        const QUrl upstreamUrl(obj.value(QStringLiteral("url")).toString());
+        if (!upstreamUrl.isValid()
+            || (upstreamUrl.scheme() != QLatin1String("https") && upstreamUrl.scheme() != QLatin1String("http"))) {
+            if (!useFallbackClients) {
+                startYtDlpResolve(videoId, true);
+                return;
+            }
+            emit urlError(videoId, tr("yt-dlp returned an invalid media URL"));
+            return;
+        }
+
+        // YouTube's ANDROID_VR streams reject open-ended Range requests (>2 MB) with HTTP 403
+        // when yt-dlp's JS challenge solver fails (common on older distro yt-dlp builds).
+        const QString clientParam = QUrlQuery(upstreamUrl).queryItemValue(QStringLiteral("c"));
+        if (!useFallbackClients && clientParam == QLatin1String("ANDROID_VR")) {
+            qDebug() << "yt-dlp returned ANDROID_VR stream for" << videoId << "- retrying android client";
+            startYtDlpResolve(videoId, true);
+            return;
+        }
+        if (useFallbackClients && clientParam == QLatin1String("ANDROID_VR")) {
+            emit urlError(videoId,
+                          tr("YouTube blocked this stream (try updating yt-dlp, or open in Player Window)"));
+            return;
+        }
+
+        QMap<QByteArray, QByteArray> headers;
+        const QJsonObject hdrsObj = obj.value(QStringLiteral("http_headers")).toObject();
+        for (auto it = hdrsObj.constBegin(); it != hdrsObj.constEnd(); ++it) {
+            headers.insert(it.key().toUtf8(), it.value().toString().toUtf8());
+        }
+        const QString cookies = obj.value(QStringLiteral("cookies")).toString();
+        if (!cookies.isEmpty()) {
+            headers.insert(QByteArrayLiteral("Cookie"), cookies.toUtf8());
+        }
+
+        const QString protocol = obj.value(QStringLiteral("protocol")).toString();
+        const bool isHls = protocol.contains(QStringLiteral("m3u8"), Qt::CaseInsensitive)
+                           || upstreamUrl.path().endsWith(QStringLiteral(".m3u8"), Qt::CaseInsensitive);
+        const QString ext = obj.value(QStringLiteral("ext")).toString();
+        const QDateTime validUntil = extractExpiry(upstreamUrl);
+
+        // Route through localhost proxy so FFmpeg receives yt-dlp's exact User-Agent & HTTP headers.
+        const QUrl playableUrl = registerProxyRoute(upstreamUrl, headers, validUntil, ext, isHls);
+
+        CachedStream cached;
+        cached.proxyUrl = playableUrl;
+        cached.validUntil = validUntil;
+        m_cache.insert(videoId, cached);
+        emit urlParsed(videoId, playableUrl);
+    });
+
+    connect(proc, &QProcess::errorOccurred, this, [this, proc, videoId](QProcess::ProcessError err) {
+        if (err == QProcess::FailedToStart) {
+            m_inFlight.remove(videoId);
+            proc->deleteLater();
+            emit urlError(videoId, tr("Unable to launch yt-dlp"));
+        }
+    });
+
+    QStringList args = {
+        QStringLiteral("--no-playlist"),
+        QStringLiteral("--no-warnings"),
+        QStringLiteral("--no-update"),
+        QStringLiteral("--socket-timeout"), QStringLiteral("15"),
     };
-    return itagToVideoQualityMap.value(itag, UnknownQuality);
+    if (useFallbackClients) {
+        args << QStringLiteral("--extractor-args")
+             << QStringLiteral("youtube:player_client=android");
+    }
+    args << QStringLiteral("-f")
+         << QStringLiteral("b[ext=mp4][height<=720]/b[protocol^=m3u8][height<=720]/b[height<=720]/b")
+         << QStringLiteral("-j");
+    const QString jsRuntime = detectJsRuntimeArg();
+    if (!jsRuntime.isEmpty()) {
+        args << QStringLiteral("--js-runtimes") << jsRuntime
+             << QStringLiteral("--remote-components") << QStringLiteral("ejs:github");
+    }
+    args << QStringLiteral("--")
+         << (QStringLiteral("https://www.youtube.com/watch?v=") + videoId);
+
+    timeoutTimer->start(kResolveTimeoutMs);
+    proc->start(m_ytDlpPath, args);
 }
 
-QString YoutubeVideoUrlParser::videoQualityToLabel(YoutubeVideoUrlParser::YoutubeVideoQuality quality)
+bool YoutubeVideoUrlParser::openWebPlayer(const QString &videoId, const QString &title)
 {
-    QMetaEnum metaEnum = QMetaEnum::fromType<YoutubeVideoUrlParser::YoutubeVideoQuality>();
-    // Convert to string, strip non-digits and add "p"
-    return QString(metaEnum.valueToKey(quality)).remove(QRegularExpression("[^0-9.]")) + "p";
-}
+    if (!isValidVideoId(videoId)) {
+        return false;
+    }
 
+#ifdef SLAQ_HAS_WEBKITGTK_HELPER
+    if (!m_webKitHelperPath.isEmpty()) {
+        if (m_webPlayerProcess) {
+            m_webPlayerProcess->terminate();
+            if (!m_webPlayerProcess->waitForFinished(500)) {
+                m_webPlayerProcess->kill();
+            }
+            m_webPlayerProcess->deleteLater();
+            m_webPlayerProcess = nullptr;
+        }
 
-QSize YoutubeVideoUrlParser::videoQualityToResolution(YoutubeVideoUrlParser::YoutubeVideoQuality quality)
-{
-    static QMap<YoutubeVideoQuality, QSize> videoQualityToResolutionMap =
-    {
-        {Low144, QSize(256, 144)},
-        {Low240, QSize(426, 240)},
-        {Medium360, QSize(640, 360)},
-        {Medium480, QSize(854, 480)},
-        {High720, QSize(1280, 720)},
-        {High1080, QSize(1920, 1080)},
-        {High1440, QSize(2560, 1440)},
-        {High2160, QSize(3840, 2160)},
-        {High2880, QSize(5120, 2880)},
-        {High3072, QSize(4096, 3072)},
-        {High4320, QSize(7680, 4320)}
-    };
+        auto *proc = new QProcess(this);
+        m_webPlayerProcess = proc;
+        connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+                this, [this, proc](int, QProcess::ExitStatus) {
+            if (m_webPlayerProcess == proc) {
+                m_webPlayerProcess = nullptr;
+            }
+            proc->deleteLater();
+        });
 
-    return videoQualityToResolutionMap.value(quality, QSize(0, 0));
-}
+        QStringList args = { QStringLiteral("--youtube"), videoId };
+        const QString cleanTitle = cleanSlackTitle(title);
+        if (!cleanTitle.isEmpty()) {
+            args << QStringLiteral("--title") << cleanTitle;
+        }
+        proc->start(m_webKitHelperPath, args);
+        if (proc->waitForStarted(2000)) {
+            return true;
+        }
+        qWarning() << "Failed to start WebKitGTK YouTube player:" << proc->errorString();
+        m_webPlayerProcess = nullptr;
+        proc->deleteLater();
+    }
+#endif
 
-YoutubeVideoUrlParser::YoutubeVideoQuality YoutubeVideoUrlParser::videoQualityFromLabel(const QString& label)
-{
-    if (label.startsWith("144p", Qt::CaseInsensitive))
-        return Low144;
+#ifdef SLAQ_HAS_QTWEBENGINE
+    if (!m_webEnginePlayer) {
+        m_webEnginePlayer = new QWebEngineView();
+        m_webEnginePlayer->setAttribute(Qt::WA_DeleteOnClose, true);
+        m_webEnginePlayer->resize(854, 480);
+        auto *settings = m_webEnginePlayer->settings();
+        settings->setAttribute(QWebEngineSettings::JavascriptEnabled, true);
+        settings->setAttribute(QWebEngineSettings::FullScreenSupportEnabled, true);
+        settings->setAttribute(QWebEngineSettings::PlaybackRequiresUserGesture, false);
+    }
+    const QString cleanTitle = cleanSlackTitle(title);
+    const QString windowTitle = cleanTitle.isEmpty()
+                                    ? QStringLiteral("YouTube — Slaq")
+                                    : (cleanTitle + QStringLiteral(" — YouTube (Slaq)"));
+    m_webEnginePlayer->setWindowTitle(windowTitle);
+    const QString html = QStringLiteral(
+        "<!doctype html><html><head>"
+        "<meta charset=\"utf-8\">"
+        "<meta name=\"referrer\" content=\"strict-origin-when-cross-origin\">"
+        "<style>html,body,iframe{margin:0;padding:0;width:100%;height:100%;background:#000;border:0;overflow:hidden;}</style>"
+        "</head><body>"
+        "<iframe src=\"https://www.youtube.com/embed/%1?autoplay=1&rel=0&modestbranding=1\""
+        " allow=\"autoplay; encrypted-media; fullscreen; picture-in-picture\" allowfullscreen></iframe>"
+        "</body></html>").arg(videoId);
+    m_webEnginePlayer->setHtml(html, QUrl(QStringLiteral("https://app.slack.com/")));
+    m_webEnginePlayer->show();
+    m_webEnginePlayer->raise();
+    m_webEnginePlayer->activateWindow();
+    return true;
+#endif
 
-    if (label.startsWith("240p", Qt::CaseInsensitive))
-        return Low240;
-
-    if (label.startsWith("360p", Qt::CaseInsensitive))
-        return Medium360;
-
-    if (label.startsWith("480p", Qt::CaseInsensitive))
-        return Medium480;
-
-    if (label.startsWith("720p", Qt::CaseInsensitive))
-        return High720;
-
-    if (label.startsWith("1080p", Qt::CaseInsensitive))
-        return High1080;
-
-    if (label.startsWith("1440p", Qt::CaseInsensitive))
-        return High1440;
-
-    if (label.startsWith("2160p", Qt::CaseInsensitive))
-        return High2160;
-
-    if (label.startsWith("2880p", Qt::CaseInsensitive))
-        return High2880;
-
-    if (label.startsWith("3072p", Qt::CaseInsensitive))
-        return High3072;
-
-    if (label.startsWith("4320p", Qt::CaseInsensitive))
-        return High4320;
-
-    // Unrecognized
-    return UnknownQuality;
+    // Graceful fallback: open in system browser
+    return QDesktopServices::openUrl(
+        QUrl(QStringLiteral("https://www.youtube.com/watch?v=%1").arg(videoId)));
 }

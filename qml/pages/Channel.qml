@@ -255,7 +255,5 @@ Page {
         //SlackClient.setActiveWindow(teamRoot.teamId, "")
         if (channel == null)
             return
-
-        console.log("channel destroying", channel.name)
     }
 }

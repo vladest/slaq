@@ -245,7 +245,7 @@ MouseArea {
         Item {
             height: visible ? Theme.paddingMedium : 0
             width: height
-            visible: contentLabel.visible && (fileSharesRepeater.count > 0 || attachmentRepeater.count > 0)
+            visible: contentLabel.visible && (fileSharesRepeater.count > 0 || attachmentRepeater.count > 0 || bareYoutubeLoader.active)
         }
 
         Column {
@@ -276,6 +276,24 @@ MouseArea {
                     width: column.width
                     //Layout.maximumWidth: column.width
                     attachment: Attachments[index]
+                }
+            }
+
+            // Fallback inline YouTube preview when Slack did not attach an unfurl (e.g. thread replies or repeated links)
+            Loader {
+                id: bareYoutubeLoader
+                readonly property string bareVideoId: (attachmentRepeater.count === 0 && model.OriginalText)
+                                                      ? youtubeParser.parseVideoId(model.OriginalText)
+                                                      : ""
+                active: bareVideoId.length > 0
+                visible: active
+                width: active ? Math.min(480, Math.max(240, column.width - Theme.avatarSize - Theme.paddingMedium)) : 0
+                height: active ? Math.round(width * 9 / 16) : 0
+                sourceComponent: YoutubePreviewCard {
+                    youtubeId: bareYoutubeLoader.bareVideoId
+                    activeChannel: typeof teamRoot !== "undefined" && typeof channel !== "undefined" && channel != null
+                                   ? (teamRoot.currentChannelId === channel.id && teamId === teamsSwipe.currentItem.item.teamId)
+                                   : true
                 }
             }
         }

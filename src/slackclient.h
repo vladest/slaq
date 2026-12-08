@@ -237,6 +237,7 @@ private:
     void parseChannelMarkUpdate(const QJsonObject& message);
     void parseBadgeCountsUpdate(const QJsonObject& message);
     void parseActivityUpdate(const QJsonObject& message);
+    void parseThreadStateUpdate(const QJsonObject& message);
     void parsePresenceChange(const QJsonObject& message, bool force = false);
     void parseNotification(const QJsonObject& message);
 

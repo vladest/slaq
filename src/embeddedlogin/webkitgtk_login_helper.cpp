@@ -321,11 +321,113 @@ gboolean onWindowDelete(GtkWidget * /*widget*/, GdkEvent * /*event*/, gpointer u
     return FALSE;
 }
 
+bool isValidYoutubeId(const std::string &id)
+{
+    if (id.size() != 11) {
+        return false;
+    }
+    for (unsigned char ch : id) {
+        const bool ok = (ch >= 'a' && ch <= 'z')
+                        || (ch >= 'A' && ch <= 'Z')
+                        || (ch >= '0' && ch <= '9')
+                        || ch == '-' || ch == '_';
+        if (!ok) {
+            return false;
+        }
+    }
+    return true;
+}
+
+GtkWidget *onYoutubeCreateExternal(WebKitWebView * /*webView*/,
+                                   WebKitNavigationAction *navigationAction,
+                                   gpointer userData)
+{
+    GtkWidget *win = static_cast<GtkWidget *>(userData);
+    WebKitURIRequest *req = webkit_navigation_action_get_request(navigationAction);
+    if (req != nullptr) {
+        const char *uri = webkit_uri_request_get_uri(req);
+        if (uri != nullptr && (std::strncmp(uri, "https://", 8) == 0 || std::strncmp(uri, "http://", 7) == 0)) {
+            gtk_show_uri_on_window(GTK_WINDOW(win), uri, GDK_CURRENT_TIME, nullptr);
+        }
+    }
+    return nullptr;
+}
+
+gboolean onYoutubeWindowDelete(GtkWidget * /*widget*/, GdkEvent * /*event*/, gpointer /*userData*/)
+{
+    gtk_main_quit();
+    return FALSE;
+}
+
+int runYoutubePlayer(const std::string &videoId, const std::string &title)
+{
+    if (!isValidYoutubeId(videoId)) {
+        std::cerr << "Invalid YouTube video ID\n";
+        return 1;
+    }
+
+    WebKitWebContext *context = webkit_web_context_new_ephemeral();
+    WebKitSettings *settings = webkit_settings_new();
+    webkit_settings_set_enable_javascript(settings, TRUE);
+    webkit_settings_set_enable_fullscreen(settings, TRUE);
+    webkit_settings_set_enable_html5_local_storage(settings, TRUE);
+    webkit_settings_set_media_playback_requires_user_gesture(settings, FALSE);
+
+    GtkWidget *webViewWidget = GTK_WIDGET(g_object_new(
+        WEBKIT_TYPE_WEB_VIEW,
+        "web-context", context,
+        "settings", settings,
+        nullptr));
+    g_object_unref(settings);
+    g_object_unref(context);
+
+    WebKitWebView *webView = WEBKIT_WEB_VIEW(webViewWidget);
+    GdkRGBA bg = { 0.0, 0.0, 0.0, 1.0 };
+    webkit_web_view_set_background_color(webView, &bg);
+
+    GtkWidget *window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    const std::string windowTitle = title.empty()
+                                        ? "YouTube — Slaq"
+                                        : (title + " — YouTube (Slaq)");
+    gtk_window_set_title(GTK_WINDOW(window), windowTitle.c_str());
+    gtk_window_set_default_size(GTK_WINDOW(window), 854, 480);
+    gtk_window_set_position(GTK_WINDOW(window), GTK_WIN_POS_CENTER);
+    gtk_container_add(GTK_CONTAINER(window), webViewWidget);
+
+    g_signal_connect(window, "delete-event", G_CALLBACK(onYoutubeWindowDelete), nullptr);
+    g_signal_connect(webView, "create", G_CALLBACK(onYoutubeCreateExternal), window);
+
+    // Load YouTube's embed endpoint directly with an explicit third-party HTTPS Referer
+    // header (matching Slack's own embed origin) to avoid YouTube Error 152-4 / 153.
+    const std::string embedUrl =
+        "https://www.youtube.com/embed/" + videoId + "?autoplay=1&rel=0";
+    WebKitURIRequest *request = webkit_uri_request_new(embedUrl.c_str());
+    if (SoupMessageHeaders *headers = webkit_uri_request_get_http_headers(request)) {
+        soup_message_headers_replace(headers, "Referer", "https://app.slack.com/");
+    }
+
+    gtk_widget_show_all(window);
+    webkit_web_view_load_request(webView, request);
+    g_object_unref(request);
+
+    gtk_main();
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char *argv[])
 {
     gtk_init(&argc, &argv);
+
+    if (argc >= 3 && argv[1] != nullptr && std::strcmp(argv[1], "--youtube") == 0) {
+        const std::string videoId = argv[2] != nullptr ? argv[2] : "";
+        std::string title;
+        if (argc >= 5 && argv[3] != nullptr && std::strcmp(argv[3], "--title") == 0 && argv[4] != nullptr) {
+            title = argv[4];
+        }
+        return runYoutubePlayer(videoId, title);
+    }
 
     std::string targetUrl = "https://slack.com/signin";
     std::string initialDomain;

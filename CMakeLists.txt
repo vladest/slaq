@@ -369,6 +369,33 @@ if(Qt6WebEngineWidgets_FOUND)
     target_compile_definitions(slaq PRIVATE SLAQ_HAS_QTWEBENGINE=1)
 endif()
 
+# Bundled yt-dlp zipapp built from the third_party/yt-dlp git submodule
+set(SLAQ_YTDLP_SUBMODULE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/yt-dlp")
+set(SLAQ_YTDLP_OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/yt-dlp")
+if(EXISTS "${SLAQ_YTDLP_SUBMODULE_DIR}/yt_dlp/__main__.py")
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_FOUND)
+        message(STATUS "Slaq: Building bundled yt-dlp from third_party/yt-dlp submodule")
+        add_custom_command(
+            OUTPUT "${SLAQ_YTDLP_OUTPUT}"
+            COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/scripts/build_yt_dlp_zipapp.py"
+                    "${SLAQ_YTDLP_SUBMODULE_DIR}"
+                    "${SLAQ_YTDLP_OUTPUT}"
+            DEPENDS
+                "${CMAKE_CURRENT_SOURCE_DIR}/scripts/build_yt_dlp_zipapp.py"
+                "${SLAQ_YTDLP_SUBMODULE_DIR}/yt_dlp/__main__.py"
+                "${SLAQ_YTDLP_SUBMODULE_DIR}/yt_dlp/version.py"
+            COMMENT "Packaging bundled yt-dlp zipapp"
+            VERBATIM
+        )
+        add_custom_target(slaq-yt-dlp ALL DEPENDS "${SLAQ_YTDLP_OUTPUT}")
+        add_dependencies(slaq slaq-yt-dlp)
+    else()
+        message(STATUS "Slaq: Python3 not found; skipping bundled yt-dlp build")
+    endif()
+endif()
+
 set_target_properties(slaq PROPERTIES
     WIN32_EXECUTABLE TRUE
     MACOSX_BUNDLE TRUE
@@ -379,3 +406,8 @@ install(TARGETS ${SLAQ_INSTALL_TARGETS}
     BUNDLE DESTINATION .
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
+if(TARGET slaq-yt-dlp)
+    install(PROGRAMS "${SLAQ_YTDLP_OUTPUT}"
+        DESTINATION ${CMAKE_INSTALL_BINDIR}
+    )
+endif()
