@@ -93,14 +93,16 @@ Drawer {
         MessageInput {
             id: msgInput
             Layout.fillWidth: true
+            threadTs: repliesDialog.activeThreadTs()
             placeholder: qsTr("Reply in thread...")
-            onSendMessage: function(content) {
+            onSendMessage: function(content, blocksJson, accentColor) {
                 if (parentMessage != undefined) {
                     if (updating) {
-                        SlackClient.updateMessage(teamId, channel.id, content, messageSlackTime)
+                        SlackClient.updateMessage(teamId, channel.id, content, messageSlackTime, blocksJson)
                         updating = false
                     } else {
-                        SlackClient.postMessage(teamRoot.teamId, channel.id, content, repliesDialog.activeThreadTs())
+                        SlackClient.postMessage(teamRoot.teamId, channel.id, content,
+                                                repliesDialog.activeThreadTs(), blocksJson, accentColor)
                     }
                 }
             }

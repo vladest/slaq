@@ -129,10 +129,14 @@ public slots:
     void searchMessages(const QString& teamId, const QString& searchString, int page = 0);
     void loadMessages(const QString& teamId, const QString& channelId);
     void loadBrowseableChannels(const QString& teamId);
-    void postMessage(const QString& teamId, const QString& channelId, const QString& content, const QString &thread_ts = "");
-    void updateMessage(const QString& teamId, const QString& channelId, const QString& content, const QString& slackTs);
+    void postMessage(const QString& teamId, const QString& channelId, const QString& content,
+                     const QString &thread_ts = "", const QString &blocksJson = "",
+                     const QString &accentColor = "");
+    void updateMessage(const QString& teamId, const QString& channelId, const QString& content,
+                       const QString& slackTs, const QString &blocksJson = "");
     void deleteMessage(const QString& teamId, const QString& channelId, const QString& slackTs);
-    void postFile(const QString& teamId, const QString& channelId, const QString& filePath, const QString& title, const QString& comment);
+    void postFile(const QString& teamId, const QString& channelId, const QString& filePath,
+                  const QString& title, const QString& comment, const QString &threadTs = "");
     void deleteReaction(const QString& teamId, const QString& channelId, const QString& ts, const QString& reaction);
     void addReaction(const QString& teamId, const QString& channelId,
                      const QString& ts, const QString& reaction);

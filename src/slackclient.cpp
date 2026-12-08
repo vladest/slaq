@@ -797,12 +797,24 @@ QNetworkReply *SlackTeamClient::executePostWithFile(const QString& method, const
     //set content type
     QFileInfo _fi(*file);
     const QString& ext = _fi.completeSuffix().toLower();
-    if (ext == "gif") {
+    if (ext == QLatin1String("gif")) {
         filePart.setHeader(QNetworkRequest::ContentTypeHeader, "image/gif");
-    } else if (ext == "png") {
+    } else if (ext == QLatin1String("png")) {
         filePart.setHeader(QNetworkRequest::ContentTypeHeader, "image/png");
-    } else if (ext == "jpg" || ext == "jpeg") {
+    } else if (ext == QLatin1String("jpg") || ext == QLatin1String("jpeg")) {
         filePart.setHeader(QNetworkRequest::ContentTypeHeader, "image/jpeg");
+    } else if (ext == QLatin1String("webp")) {
+        filePart.setHeader(QNetworkRequest::ContentTypeHeader, "image/webp");
+    } else if (ext == QLatin1String("mp4") || ext == QLatin1String("m4v")) {
+        filePart.setHeader(QNetworkRequest::ContentTypeHeader, "video/mp4");
+    } else if (ext == QLatin1String("mov")) {
+        filePart.setHeader(QNetworkRequest::ContentTypeHeader, "video/quicktime");
+    } else if (ext == QLatin1String("webm")) {
+        filePart.setHeader(QNetworkRequest::ContentTypeHeader, "video/webm");
+    } else if (ext == QLatin1String("mkv")) {
+        filePart.setHeader(QNetworkRequest::ContentTypeHeader, "video/x-matroska");
+    } else if (ext == QLatin1String("avi")) {
+        filePart.setHeader(QNetworkRequest::ContentTypeHeader, "video/x-msvideo");
     }
     const QString safeName = SlackSecurity::sanitizeFilename(file->fileName());
     if (fileFormData.isEmpty()) {
@@ -1798,7 +1810,8 @@ void SlackTeamClient::addReaction(const QString &channelId, const QString &ts,
     connect(reply, &QNetworkReply::finished, this, &SlackTeamClient::handleCommonReply);
 }
 
-void SlackTeamClient::postMessage(const QString& channelId, QString content, const QString &thread_ts)
+void SlackTeamClient::postMessage(const QString& channelId, QString content, const QString &thread_ts,
+                                  const QString &blocksJson, const QString &accentColor)
 {
     DEBUG_BLOCK;
     QMap<QString, QString> data;
@@ -1815,8 +1828,22 @@ void SlackTeamClient::postMessage(const QString& channelId, QString content, con
         content.remove("/me ");
         data.insert(QStringLiteral("text"), content);
         reply = executePost(QStringLiteral("chat.meMessage"), data);
+    } else if (!accentColor.isEmpty()) {
+        QJsonObject att;
+        att.insert(QStringLiteral("color"), accentColor);
+        att.insert(QStringLiteral("text"), content);
+        att.insert(QStringLiteral("mrkdwn_in"), QJsonArray{QStringLiteral("text")});
+        data.insert(QStringLiteral("text"), QString());
+        data.insert(QStringLiteral("attachments"),
+                    QString::fromUtf8(QJsonDocument(QJsonArray{att}).toJson(QJsonDocument::Compact)));
+        data.insert(QStringLiteral("as_user"), QStringLiteral("true"));
+        data.insert(QStringLiteral("parse"), QStringLiteral("full"));
+        reply = executePost(QStringLiteral("chat.postMessage"), data);
     } else {
         data.insert(QStringLiteral("text"), content);
+        if (!blocksJson.isEmpty()) {
+            data.insert(QStringLiteral("blocks"), blocksJson);
+        }
         data.insert(QStringLiteral("as_user"), QStringLiteral("true"));
         data.insert(QStringLiteral("parse"), QStringLiteral("full"));
         reply = executePost(QStringLiteral("chat.postMessage"), data);
@@ -1826,13 +1853,17 @@ void SlackTeamClient::postMessage(const QString& channelId, QString content, con
     connect(reply, &QNetworkReply::finished, this, &SlackTeamClient::handleCommonReply);
 }
 
-void SlackTeamClient::updateMessage(const QString &channelId, QString content, const QString &slackTs)
+void SlackTeamClient::updateMessage(const QString &channelId, QString content, const QString &slackTs,
+                                    const QString &blocksJson)
 {
     DEBUG_BLOCK;
     QMap<QString, QString> data;
     MessageFormatter::replaceTextEmoji(content);
     data.insert(QStringLiteral("channel"), channelId);
     data.insert(QStringLiteral("text"), content);
+    if (!blocksJson.isEmpty()) {
+        data.insert(QStringLiteral("blocks"), blocksJson);
+    }
     data.insert(QStringLiteral("as_user"), QStringLiteral("true"));
     data.insert(QStringLiteral("parse"), QStringLiteral("full"));
     data.insert(QStringLiteral("ts"), slackTs);
@@ -2165,33 +2196,108 @@ void SlackTeamClient::handleCommonReply()
 }
 
 void SlackTeamClient::postFile(const QString& channelId, const QString& filePath,
-                            const QString& title, const QString& comment)
+                            const QString& title, const QString& comment, const QString &threadTs)
 {
     DEBUG_BLOCK;
 
-    QMap<QString, QString> data;
-    data.insert(QStringLiteral("channels"), channelId);
-
-    if (!title.isEmpty()) {
-        data.insert(QStringLiteral("title"), title);
-    }
-
-    if (!comment.isEmpty()) {
-        data.insert(QStringLiteral("initial_comment"), comment);
-    }
-
-    QFile *file = new QFile(QUrl(filePath).toLocalFile().isEmpty() ? filePath : QUrl(filePath).toLocalFile());
-    if (!file->open(QFile::ReadOnly)) {
-        qWarning() << "image file not readable" << file->fileName();
-        delete file;
+    const QString localPath = QUrl(filePath).toLocalFile().isEmpty() ? filePath : QUrl(filePath).toLocalFile();
+    const QFileInfo fi(localPath);
+    if (!fi.exists() || !fi.isFile() || !fi.isReadable()) {
+        qWarning() << "file not readable:" << localPath;
         emit postFileFail(m_teamInfo.teamId());
         return;
     }
 
-    QNetworkReply *reply = executePostWithFile(QStringLiteral("files.upload"), data, file);
+    const QString safeName = SlackSecurity::sanitizeFilename(fi.fileName());
+    const qint64 fileSize = fi.size();
+    const QString effectiveTitle = title.isEmpty() ? safeName : title;
 
-    connect(reply, &QNetworkReply::finished, this, &SlackTeamClient::handlePostFile);
-    connect(reply, &QNetworkReply::finished, file, &QObject::deleteLater);
+    QMap<QString, QString> urlParams;
+    urlParams.insert(QStringLiteral("filename"), safeName);
+    urlParams.insert(QStringLiteral("length"), QString::number(fileSize));
+
+    QNetworkReply *urlReply = executeGet(QStringLiteral("files.getUploadURLExternal"), urlParams);
+    connect(urlReply, &QNetworkReply::finished, this,
+            [this, urlReply, channelId, localPath, safeName, effectiveTitle, comment, threadTs]() {
+        const QJsonObject urlData = getResult(urlReply);
+        urlReply->deleteLater();
+
+        if (!urlData.value(QStringLiteral("ok")).toBool(false)) {
+            // Fallback to legacy files.upload if external upload endpoint is unavailable
+            QMap<QString, QString> legacyData;
+            legacyData.insert(QStringLiteral("channels"), channelId);
+            if (!effectiveTitle.isEmpty()) {
+                legacyData.insert(QStringLiteral("title"), effectiveTitle);
+            }
+            if (!comment.isEmpty()) {
+                legacyData.insert(QStringLiteral("initial_comment"), comment);
+            }
+            if (!threadTs.isEmpty()) {
+                legacyData.insert(QStringLiteral("thread_ts"), threadTs);
+            }
+            QFile *legacyFile = new QFile(localPath);
+            if (!legacyFile->open(QFile::ReadOnly)) {
+                delete legacyFile;
+                emit postFileFail(m_teamInfo.teamId());
+                return;
+            }
+            QNetworkReply *legacyReply = executePostWithFile(QStringLiteral("files.upload"), legacyData, legacyFile);
+            connect(legacyReply, &QNetworkReply::finished, this, &SlackTeamClient::handlePostFile);
+            connect(legacyReply, &QNetworkReply::finished, legacyFile, &QObject::deleteLater);
+            return;
+        }
+
+        const QUrl uploadUrl(urlData.value(QStringLiteral("upload_url")).toString());
+        const QString fileId = urlData.value(QStringLiteral("file_id")).toString();
+        if (!SlackSecurity::isAllowedAuthUrl(uploadUrl) || fileId.isEmpty()) {
+            qWarning() << "Invalid Slack upload URL or file_id";
+            emit postFileFail(m_teamInfo.teamId());
+            return;
+        }
+
+        QFile *file = new QFile(localPath);
+        if (!file->open(QFile::ReadOnly)) {
+            qWarning() << "file not readable for upload:" << localPath;
+            delete file;
+            emit postFileFail(m_teamInfo.teamId());
+            return;
+        }
+
+        QNetworkRequest uploadReq(uploadUrl);
+        uploadReq.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::SameOriginRedirectPolicy);
+        uploadReq.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/octet-stream"));
+        uploadReq.setHeader(QNetworkRequest::ContentLengthHeader, file->size());
+
+        QNetworkReply *uploadReply = networkAccessManager->post(uploadReq, file);
+        connect(uploadReply, &QNetworkReply::finished, file, &QObject::deleteLater);
+        connect(uploadReply, &QNetworkReply::finished, this,
+                [this, uploadReply, channelId, fileId, effectiveTitle, comment, threadTs]() {
+            const bool ok = (uploadReply->error() == QNetworkReply::NoError);
+            uploadReply->deleteLater();
+            if (!ok) {
+                qWarning() << "External file upload failed:" << uploadReply->errorString();
+                emit postFileFail(m_teamInfo.teamId());
+                return;
+            }
+
+            QJsonObject fileEntry;
+            fileEntry.insert(QStringLiteral("id"), fileId);
+            fileEntry.insert(QStringLiteral("title"), effectiveTitle);
+
+            QMap<QString, QString> completeData;
+            completeData.insert(QStringLiteral("files"),
+                                QString::fromUtf8(QJsonDocument(QJsonArray{fileEntry}).toJson(QJsonDocument::Compact)));
+            completeData.insert(QStringLiteral("channel_id"), channelId);
+            if (!comment.isEmpty()) {
+                completeData.insert(QStringLiteral("initial_comment"), comment);
+            }
+            if (!threadTs.isEmpty()) {
+                completeData.insert(QStringLiteral("thread_ts"), threadTs);
+            }
+            QNetworkReply *completeReply = executePost(QStringLiteral("files.completeUploadExternal"), completeData);
+            connect(completeReply, &QNetworkReply::finished, this, &SlackTeamClient::handlePostFile);
+        });
+    });
 }
 
 void SlackTeamClient::deleteFile(const QString &fileId)

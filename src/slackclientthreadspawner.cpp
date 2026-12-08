@@ -492,7 +492,9 @@ Chat *SlackClientThreadSpawner::getGeneralChannel(const QString &teamId)
     return _chatsModel->generalChat();
 }
 
-void SlackClientThreadSpawner::postMessage(const QString& teamId, const QString &channelId, const QString& content, const QString &thread_ts)
+void SlackClientThreadSpawner::postMessage(const QString& teamId, const QString &channelId,
+                                           const QString& content, const QString &thread_ts,
+                                           const QString &blocksJson, const QString &accentColor)
 {
     SlackTeamClient* _slackClient = slackClient(teamId);
     if (_slackClient == nullptr) {
@@ -501,10 +503,14 @@ void SlackClientThreadSpawner::postMessage(const QString& teamId, const QString 
     QMetaObject::invokeMethod(_slackClient, "postMessage", Qt::QueuedConnection,
                               Q_ARG(QString, channelId),
                               Q_ARG(QString, content),
-                              Q_ARG(QString, thread_ts));
+                              Q_ARG(QString, thread_ts),
+                              Q_ARG(QString, blocksJson),
+                              Q_ARG(QString, accentColor));
 }
 
-void SlackClientThreadSpawner::updateMessage(const QString &teamId, const QString &channelId, const QString &content, const QString &slackTs)
+void SlackClientThreadSpawner::updateMessage(const QString &teamId, const QString &channelId,
+                                             const QString &content, const QString &slackTs,
+                                             const QString &blocksJson)
 {
     SlackTeamClient* _slackClient = slackClient(teamId);
     if (_slackClient == nullptr) {
@@ -513,7 +519,8 @@ void SlackClientThreadSpawner::updateMessage(const QString &teamId, const QStrin
     QMetaObject::invokeMethod(_slackClient, "updateMessage", Qt::QueuedConnection,
                               Q_ARG(QString, channelId),
                               Q_ARG(QString, content),
-                              Q_ARG(QString, slackTs));
+                              Q_ARG(QString, slackTs),
+                              Q_ARG(QString, blocksJson));
 }
 
 void SlackClientThreadSpawner::deleteMessage(const QString &teamId, const QString &channelId, const QString& slackTs)
@@ -527,7 +534,9 @@ void SlackClientThreadSpawner::deleteMessage(const QString &teamId, const QStrin
                               Q_ARG(QString, slackTs));
 }
 
-void SlackClientThreadSpawner::postFile(const QString& teamId, const QString &channelId, const QString &filePath, const QString &title, const QString &comment)
+void SlackClientThreadSpawner::postFile(const QString& teamId, const QString &channelId,
+                                        const QString &filePath, const QString &title,
+                                        const QString &comment, const QString &threadTs)
 {
     SlackTeamClient* _slackClient = slackClient(teamId);
     if (_slackClient == nullptr) {
@@ -537,7 +546,8 @@ void SlackClientThreadSpawner::postFile(const QString& teamId, const QString &ch
                               Q_ARG(QString, channelId),
                               Q_ARG(QString, filePath),
                               Q_ARG(QString, title),
-                              Q_ARG(QString, comment));
+                              Q_ARG(QString, comment),
+                              Q_ARG(QString, threadTs));
 }
 
 void SlackClientThreadSpawner::deleteReaction(const QString& teamId, const QString &channelId, const QString& ts, const QString &reaction)

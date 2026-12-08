@@ -125,11 +125,14 @@ public slots:
     void searchMessages(const QString& searchString, int page =  1);
     void loadMessages(const QString& channelId, const QString &latest = "",
                       const QString &oldest = "", const QString &threadTs = "");
-    void postMessage(const QString& channelId, QString content, const QString &thread_ts);
-    void updateMessage(const QString& channelId, QString content, const QString& slackTs);
+    void postMessage(const QString& channelId, QString content, const QString &thread_ts = QString(),
+                     const QString &blocksJson = QString(), const QString &accentColor = QString());
+    void updateMessage(const QString& channelId, QString content, const QString& slackTs,
+                       const QString &blocksJson = QString());
     void deleteMessage(const QString& channelId, const QString& slackTs);
 
-    void postFile(const QString& channelId, const QString& filePath, const QString& title, const QString& comment);
+    void postFile(const QString& channelId, const QString& filePath, const QString& title,
+                  const QString& comment, const QString &threadTs = QString());
     void deleteFile(const QString& fileId);
 
     void createChat(const QString &channelName, bool isPrivate);

@@ -181,21 +181,40 @@ QString SlackText::preProcessText(const QString& txt) {
 
     //qDebug().noquote().nospace() << "preprocess [" << txt << "]";
     MessageFormatter::replaceLinks(m_chat, _txt);
+
+    auto formatTextSegment = [](const QString &seg) -> QString {
+        const QStringList lines = seg.split(QLatin1Char('\n'));
+        QStringList out;
+        out.reserve(lines.size());
+        for (const QString &line : lines) {
+            if (line.startsWith(QLatin1String("&gt; "))) {
+                out.append(QStringLiteral("<span style=\"color:#1d9bd1;\">&#x258E;</span>&nbsp;") + line.mid(5));
+            } else if (line == QLatin1String("&gt;")) {
+                out.append(QStringLiteral("<span style=\"color:#1d9bd1;\">&#x258E;</span>"));
+            } else if (line.startsWith(QLatin1String("• "))) {
+                out.append(QStringLiteral("&nbsp;&nbsp;&#x2022;&nbsp;") + line.mid(2));
+            } else {
+                out.append(line);
+            }
+        }
+        return out.join(QStringLiteral("<br/>"));
+    };
+
     QStringList _blocks = _txt.split("```");
     // there must be at least 3 blocks and the numbers of blocks must be odd
     if (_blocks.size() > 2 && _blocks.size() % 2 == 1) {
-        _txt = _blocks.at(0);
+        _txt = formatTextSegment(_blocks.at(0));
         for (int i = 1; i < _blocks.size(); i++) {
             if (i % 2 != 0) {
                 _txt += "```";
                 _txt += _blocks[i].replace(" ", QChar(QChar::Nbsp)).replace("\n", "<br/>");
                 _txt += "```";
             } else {
-                _txt += _blocks[i].replace("\n", "<br/>");
+                _txt += formatTextSegment(_blocks[i]);
             }
         }
     } else {
-        _txt = _txt.replace("\n", "<br/>");
+        _txt = formatTextSegment(_txt);
     }
 
     return _txt;

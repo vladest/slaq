@@ -26,6 +26,7 @@
 #include "QQmlObjectListModel.h"
 #include "downloadmanager.h"
 #include "slaqtext.h"
+#include "richtextcomposer.h"
 #include "UsersModel.h"
 #include "qtsystemexceptionhandler.h"
 #include "youtubevideourlparser.h"
@@ -120,6 +121,7 @@ int main(int argc, char *argv[])
     qmlRegisterRevision<QQuickText, 6>("SlackComponents", 1, 0);
     qmlRegisterRevision<QQuickLabel, 6>("SlackComponents", 1, 0);
     qmlRegisterType<SlackText>("SlackComponents", 1, 0, "SlackText");
+    qmlRegisterType<RichTextComposer>("SlackComponents", 1, 0, "RichTextComposer");
 
     //SlackConfig::clearWebViewCache();
     const QStringList availableStyles = {

@@ -228,6 +228,7 @@ set(SLAQ_SOURCES
     src/slackmodels/searchmessagesmodel.cpp
     src/slackmodels/FilesSharesModel.cpp
     src/slaqtext/slaqtext.cpp
+    src/richtextcomposer.cpp
     src/youtubevideourlparser.cpp
 )
 
@@ -256,6 +257,7 @@ set(SLAQ_HEADERS
     src/slackmodels/FilesSharesModel.h
     src/slaqtext/slaqtext.h
     src/slaqtext/slaqtext_p.h
+    src/richtextcomposer.h
     src/youtubevideourlparser.h
 )
 

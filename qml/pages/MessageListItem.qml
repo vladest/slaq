@@ -26,12 +26,12 @@ MouseArea {
         if (model.User !== null && model.User.userId === teamRoot.slackClient.teamInfo().selfId) {
             if (messageInput.updating === true) {
                 messageInput.updating = false
+                messageInput.loadForEdit("")
             } else {
-                messageInput.messageInput.text = model.OriginalText
                 messageInput.updating = true
                 messageInput.messageTime = model.Time
                 messageInput.messageSlackTime = model.SlackTimestamp
-                messageInput.messageInput.forceActiveFocus();
+                messageInput.loadForEdit(model.OriginalText)
             }
         }
     }
@@ -124,10 +124,9 @@ MouseArea {
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
-                                    var cursorpos = input.messageInput.cursorPosition
-                                    messageInput.messageInput.insert(input.messageInput.cursorPosition, "@" + User.username + " ")
-                                    messageInput.messageInput.forceActiveFocus()
-                                    messageInput.messageInput.cursorPosition = cursorpos + User.username.length + 2
+                                    if (User != null) {
+                                        messageInput.insertMention(User.username)
+                                    }
                                 }
                             }
                         }

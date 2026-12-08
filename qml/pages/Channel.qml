@@ -215,13 +215,13 @@ Page {
             }
 
             enabled: messagesListView.inputEnabled
-            placeholder: qsTr("Message %1%2").arg("#").arg(channel.name)
-            onSendMessage: {
+            placeholder: channel != null ? qsTr("Message #%1").arg(channel.name) : qsTr("Message...")
+            onSendMessage: function(content, blocksJson, accentColor) {
                 if (updating) {
-                    SlackClient.updateMessage(teamId, channel.id, content, messageSlackTime)
+                    SlackClient.updateMessage(teamId, channel.id, content, messageSlackTime, blocksJson)
                     updating = false
                 } else {
-                    SlackClient.postMessage(teamRoot.teamId, channel.id, content)
+                    SlackClient.postMessage(teamRoot.teamId, channel.id, content, "", blocksJson, accentColor)
                 }
             }
 

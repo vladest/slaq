@@ -65,6 +65,9 @@
         <file>qml/dialogs/FilesSharesList.qml</file>
         <file>qml/components/EmojisGrid.qml</file>
         <file>qml/components/ModernScrollBar.qml</file>
+        <file>qml/components/ComposerToolbarButton.qml</file>
+        <file>qml/components/TextStylePopup.qml</file>
+        <file>qml/components/LinkInsertPopup.qml</file>
         <file>qml/dialogs/EditMessageDialog.qml</file>
         <file>qml/components/SlaqTextTooltips.qml</file>
     </qresource>

@@ -39,10 +39,10 @@ ScrollBar {
 
     background: Rectangle {
         visible: control.scrollVisible
-        implicitWidth: control.orientation === Qt.Vertical ? 10 : 0
-        implicitHeight: control.orientation === Qt.Horizontal ? 10 : 0
+        implicitWidth: control.orientation === Qt.Vertical ? 6 : 0
+        implicitHeight: control.orientation === Qt.Horizontal ? 6 : 0
         radius: Math.min(width, height) / 2
-        color: control.palette.windowText
+        color: control.palette.base
         opacity: control.expanded ? 0.08 : 0.0
         Behavior on opacity {
             NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
