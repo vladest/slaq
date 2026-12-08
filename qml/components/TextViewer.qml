@@ -1,5 +1,5 @@
-import QtQuick 2.11
-import QtQuick.Controls 2.4
+import QtQuick
+import QtQuick.Controls
 
 import ".."
 
@@ -24,7 +24,7 @@ Drawer {
 
     Connections {
         target: downloadManager
-        onFinished: {
+        function onFinished(url, fileName, error) {
             if (url === textToShowUrl) {
                 drawerTextArea.text = downloadManager.buffer(url)
                 downloadManager.clearBuffer(url)
@@ -61,6 +61,7 @@ Drawer {
 
         contentItem: ScrollView {
             id: view
+            ScrollBar.vertical: ModernScrollBar {}
 
             TextArea {
                 id: drawerTextArea

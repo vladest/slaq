@@ -1,8 +1,8 @@
-import QtQuick 2.11
-import QtQuick.Window 2.3
-import QtQuick.Controls 2.4
-import QtQuick.Layouts 1.3
-import QtQuick.Dialogs 1.3 as QQDialogs
+import QtQuick
+import QtQuick.Window
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQuick.Dialogs as QQDialogs
 
 import com.iskrembilen 1.0
 import "../pages"
@@ -49,7 +49,7 @@ LazyLoadDialog {
 
         Connections {
             target: emojiSelector
-            onEmojiSelected: {
+            function onEmojiSelected(emoji) {
                 if (emojiSelector.state === "userdialog" && emojiSelector.callerTeam === teamId && emoji !== "") {
                     console.log("selected emoji", emoji, ImagesCache.getNameByEmoji(emoji))
                     user.statusEmoji = ":"+ImagesCache.getNameByEmoji(emoji)+":"
@@ -63,10 +63,9 @@ LazyLoadDialog {
         QQDialogs.FileDialog {
             id: fileDialog
             title: "Please choose an image file"
-            visible: false
             nameFilters: [ "Image files (*.jpg *.png *.jpeg *.gif)" ]
             onAccepted: {
-                selectedFile = fileUrl
+                userDialog.selectedFile = fileDialog.selectedFile
             }
         }
 
@@ -105,7 +104,7 @@ LazyLoadDialog {
             contentWidth: column.width
             contentHeight: column.height
             clip: true
-            ScrollIndicator.vertical: ScrollIndicator{}
+            ScrollBar.vertical: ModernScrollBar {}
             ColumnLayout {
                 id: column
                 width: userDialog.availableWidth - Theme.paddingMedium*2

@@ -1,7 +1,7 @@
 #pragma once
 
+#include <QtGui/qtextlayout.h>
 #include <QtQuickTemplates2/private/qquicklabel_p.h>
-#include <QtQuickControls2/private/qtquickcontrols2global_p.h>
 
 #include "ChatsModel.h"
 
@@ -12,7 +12,7 @@ class SlackText : public QQuickLabel
 
     Q_OBJECT
 
-    Q_PROPERTY(QString text READ text WRITE setText NOTIFY textChanged)
+    Q_PROPERTY(QString text READ text WRITE setText NOTIFY textChanged OVERRIDE)
     Q_PROPERTY(TextFormat textFormat READ textFormat WRITE setTextFormat NOTIFY textFormatChanged)
 
     Q_PROPERTY(QColor selectionColor READ selectionColor WRITE setSelectionColor NOTIFY selectionColorChanged)
@@ -27,17 +27,9 @@ class SlackText : public QQuickLabel
     Q_PROPERTY(qreal emojiWidth READ emojiWidth WRITE setEmojiWidth NOTIFY emojiWidthChanged)
     Q_PROPERTY(qreal emojiHeight READ emojiHeight WRITE setEmojiHeight NOTIFY emojiHeightChanged)
 
-    Q_PROPERTY(qreal padding READ padding WRITE setPadding RESET resetPadding NOTIFY paddingChanged)
-    Q_PROPERTY(qreal topPadding READ topPadding WRITE setTopPadding RESET resetTopPadding NOTIFY topPaddingChanged)
-    Q_PROPERTY(qreal leftPadding READ leftPadding WRITE setLeftPadding RESET resetLeftPadding NOTIFY leftPaddingChanged)
-    Q_PROPERTY(qreal rightPadding READ rightPadding WRITE setRightPadding RESET resetRightPadding NOTIFY rightPaddingChanged)
-    Q_PROPERTY(qreal bottomPadding READ bottomPadding WRITE setBottomPadding RESET resetBottomPadding NOTIFY bottomPaddingChanged)
-
     Q_PROPERTY(QString hoveredLink READ hoveredLink NOTIFY linkHovered)
     Q_PROPERTY(QString hoveredImage READ hoveredImage NOTIFY imageHovered)
 
-    Q_PROPERTY(QJSValue fontInfo READ fontInfo NOTIFY fontInfoChanged)
-    Q_PROPERTY(QSizeF advance READ advance NOTIFY contentSizeChanged)
     Q_PROPERTY(ChatsModel* chat READ chat WRITE setChat NOTIFY chatChanged)
     Q_PROPERTY(QQuickItem* itemFocusOnUnselect READ itemFocusOnUnselect WRITE setItemFocusOnUnselect NOTIFY itemFocusOnUnselectChanged)
 
@@ -50,10 +42,10 @@ public:
 
     explicit SlackText(QQuickItem *parent = nullptr);
 
-    virtual ~SlackText() = default;
+    virtual ~SlackText();
 
     //Auxilliary functions needed to control the TextInput from QML
-    Q_INVOKABLE void positionAt(QQmlV4Function *args);
+    Q_INVOKABLE int positionAt(qreal x, qreal y = 0, int position = QTextLine::CursorBetweenCharacters) const;
     Q_INVOKABLE QRectF positionToRectangle(int pos);
     Q_INVOKABLE void moveCursorSelection(int pos);
     Q_INVOKABLE void moveCursorSelection(int pos, SelectionMode mode);

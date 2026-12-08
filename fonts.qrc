@@ -1,5 +1,5 @@
 <RCC>
     <qresource prefix="/">
-        <file>fonts/TwitterColorEmoji_df.ttf</file>
+        <file>fonts/NotoColorEmoji.ttf</file>
     </qresource>
 </RCC>

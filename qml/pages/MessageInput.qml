@@ -1,7 +1,7 @@
-import QtQuick 2.11
-import QtQuick.Controls 2.4
-import QtQuick.Window 2.3
-import QtQuick.Layouts 1.3
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Window
+import QtQuick.Layouts
 import ".."
 import "../dialogs"
 import "../components"
@@ -79,7 +79,15 @@ ColumnLayout {
             focus: true
             persistentSelection: true
 
+            property string lastSuggestionText: ""
+            property int lastSuggestionCursor: -1
+
             function updateSuggestions() {
+                if (lastSuggestionText === text && lastSuggestionCursor === cursorPosition) {
+                    return
+                }
+                lastSuggestionText = text
+                lastSuggestionCursor = cursorPosition
                 nickSuggestions = SlackClient.getNickSuggestions(teamRoot.teamId, text, cursorPosition)
                 var selectedNick = nickSuggestions[currentNickSuggestionIndex]
                 var nickPosition = nickSuggestions.indexOf(selectedNick)
@@ -96,7 +104,7 @@ ColumnLayout {
 
             Connections {
                 target: emojiSelector
-                onEmojiSelected: {
+                function onEmojiSelected(emoji) {
                     if (emojiSelector.state === "input" && emojiSelector.callerTeam === teamId && emoji !== "") {
                         messageInput.insert(messageInput.cursorPosition, emoji)
                         messageInput.forceActiveFocus()
@@ -240,9 +248,13 @@ ColumnLayout {
 
         EmojiButton {
             id: emojiButton
-            width: height
+            Layout.preferredWidth: 44
+            Layout.preferredHeight: 40
+            iconPixelSize: 22
             text: "😎"
-            font.bold: true
+            ToolTip.visible: hovered
+            ToolTip.delay: 400
+            ToolTip.text: qsTr("Insert emoji")
             onClicked: {
                 emojiSelector.x = x
                 emojiSelector.y = mapToItem(teamsSwipe, x, y).y - emojiSelector.height
@@ -254,17 +266,25 @@ ColumnLayout {
 
         EmojiButton {
             id: sendButton
-            font.bold: true
-            width: height
+            Layout.preferredWidth: 44
+            Layout.preferredHeight: 40
+            iconPixelSize: 22
             text: "📨"
             enabled: messageInput.text.length > 0
+            ToolTip.visible: hovered
+            ToolTip.delay: 400
+            ToolTip.text: qsTr("Send message")
             onClicked: handleSendMessage()
         }
         EmojiButton {
             id: uploadButton
-            font.bold: true
-            width: height
-            text: "⛰"
+            Layout.preferredWidth: 44
+            Layout.preferredHeight: 40
+            iconPixelSize: 22
+            text: "📎"
+            ToolTip.visible: hovered
+            ToolTip.delay: 400
+            ToolTip.text: qsTr("Upload file")
             onClicked: {
                 fileSend.channelId = channelRoot.channel.id
                 fileSend.teamId = teamRoot.teamId

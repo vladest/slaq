@@ -54,11 +54,13 @@ public:
         PathRole,
         SizeRole
     };
-    explicit FileModel(QObject *parent = 0);
-    int rowCount(const QModelIndex &parent = QModelIndex()) const;
-    QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const;
+    explicit FileModel(QObject *parent = nullptr);
+    ~FileModel() override;
+    int rowCount(const QModelIndex &parent = QModelIndex()) const override;
+    QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
     QString getSearchPath();
     void setSearchPath(QString path);
+    Q_INVOKABLE void refresh();
 
 private:
     QList<FileInfo *> fileList;

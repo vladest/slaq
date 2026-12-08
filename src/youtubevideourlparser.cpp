@@ -78,7 +78,7 @@ void decypher(QString& str, QList<QPair<QString, int>> ops) {
         if (cyphOp.first == "reverse") {
             QString reverse;
             reverse.reserve(str.size());
-            for(int i = str.size(); i >= 0; --i) reverse.append(str.at(i));
+            for(int i = str.size() - 1; i >= 0; --i) reverse.append(str.at(i));
             str = reverse;
         } else if (cyphOp.first == "slice") {
             if (cyphOp.second < 0 || cyphOp.second >= str.size())
@@ -121,6 +121,12 @@ YoutubeVideoUrlParser::YoutubeVideoUrlParser(QObject *parent) : QObject(parent)
         qWarning() << __PRETTY_FUNCTION__ << m_youtubePlayerEmbed.errorString();
     }
     connect(this, &YoutubeVideoUrlParser::playerConfigChanged, this, &YoutubeVideoUrlParser::onPlayerConfigChanged);
+}
+
+YoutubeVideoUrlParser::~YoutubeVideoUrlParser()
+{
+    qDeleteAll(m_youtubeRequests);
+    m_youtubeRequests.clear();
 }
 
 void YoutubeVideoUrlParser::pickBestPossibleVideo(PlayerConfiguration* pc) {
@@ -226,7 +232,7 @@ void YoutubeVideoUrlParser::requestVideoUrl(const QString &videoId)
 
     //lambdas
     QNetworkRequest req = QNetworkRequest(QString("https://www.youtube.com/embed/%1?disable_polymer=true&hl=en").arg(pc->videoId));
-    req.setAttribute(QNetworkRequest::RedirectionTargetAttribute, QNetworkRequest::SameOriginRedirectPolicy);
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::SameOriginRedirectPolicy);
     QNetworkReply* embedReply = manager.get(req);
     QObject::connect(embedReply, &QNetworkReply::finished, [this, embedReply, pc]() {
         const QByteArray& data = embedReply->readAll();
@@ -250,10 +256,11 @@ void YoutubeVideoUrlParser::requestVideoUrl(const QString &videoId)
                     const QUrl url(QString("https://www.youtube.com/get_video_info?video_id=%1&el=embedded&eurl=%3&hl=en").
                                    arg(pc->videoId).arg(eurl.toEncoded().data()));
                     QNetworkRequest req = QNetworkRequest(url);
-                    req.setAttribute(QNetworkRequest::RedirectionTargetAttribute, QNetworkRequest::SameOriginRedirectPolicy);
+                    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::SameOriginRedirectPolicy);
                     QNetworkReply* reply = manager.get(req);
 
-                    QObject::connect(reply, &QNetworkReply::finished, [this, reply, pc]() {
+                    QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, pc]() {
+                        reply->deleteLater();
                         if (reply->error() == QNetworkReply::NoError){
                             const QByteArray& data = reply->readAll();
                             // now need to extract video_id value
@@ -425,7 +432,7 @@ void YoutubeVideoUrlParser::onPlayerConfigChanged(PlayerConfiguration *playerCon
         }
         msi.videoQualityLabel = videoQualityToLabel(msi.quality);
         msi.resolution = videoQualityToResolution(msi.quality);
-        playerConfig->streams.insertMulti(itag, msi);
+        playerConfig->streams.insert(itag, msi);
     }
 
     // Get adaptive stream infos
@@ -498,7 +505,7 @@ void YoutubeVideoUrlParser::onPlayerConfigChanged(PlayerConfiguration *playerCon
             //qDebug() << "video only" << msi.vcodec << msi.container << msi.quality << msi.resolution << "fps:" << msi.framerate << streamInfoDic.toString(QUrl::FullyDecoded);
         }
         // distinguish audio only or video only bycheck audio or video codec is set
-        playerConfig->streams.insertMulti(msi.itag, msi);
+        playerConfig->streams.insert(msi.itag, msi);
     }
 
     // Parse dash manifest. Dash mainfest set only for non live streams
@@ -538,13 +545,14 @@ void YoutubeVideoUrlParser::onPlayerConfigChanged(PlayerConfiguration *playerCon
                 _msi.resolution = QSize(_w, _h);
                 QString codec = dashXml.attributes().value("codecs").toString();
 
-                while (!(dashXml.tokenType() == QXmlStreamReader::EndElement && dashXml.name() == QStringLiteral("Representation"))) {
+                while (!dashXml.atEnd() && !dashXml.hasError()
+                       && !(dashXml.tokenType() == QXmlStreamReader::EndElement && dashXml.name() == QStringLiteral("Representation"))) {
                     dashXml.readNext();
                     if (dashXml.tokenType() == QXmlStreamReader::StartElement && dashXml.name() == QStringLiteral("AudioChannelConfiguration")) {
                         _isaudio = true;
                     }
                     if (dashXml.tokenType() == QXmlStreamReader::StartElement && dashXml.name() == QStringLiteral("Initialization")) {
-                        if (dashXml.attributes().value("sourceURL").contains("sq/")) {
+                        if (dashXml.attributes().value("sourceURL").contains(QLatin1String("sq/"))) {
                             _isvalid = false;
                         }
                     }
@@ -564,7 +572,7 @@ void YoutubeVideoUrlParser::onPlayerConfigChanged(PlayerConfiguration *playerCon
                     else
                         _msi.vcodec = parseVideoCodec(codec);
                     _msi.quality = itagToQuality(_msi.itag);
-                    playerConfig->streams.insertMulti(_msi.itag, _msi);
+                    playerConfig->streams.insert(_msi.itag, _msi);
                 }
             }
         }
@@ -597,7 +605,7 @@ QList<QPair<QString, int>> YoutubeVideoUrlParser::getCipherOperations(PlayerConf
         qWarning() << "Youtube cant find decipherer function name";
         return operations;;
     }
-    const QString& deciphererFuncBody = QRegularExpression("(?!h\\.)" + deciphererFuncName + "=function\\(\\w+\\)\\{(.*?)\\}").
+    const QString& deciphererFuncBody = QRegularExpression("(?!h\\.)" + QRegularExpression::escape(deciphererFuncName) + "=function\\(\\w+\\)\\{(.*?)\\}").
             match(playerSource).captured(1);
 
     if (deciphererFuncBody.isEmpty()) {
@@ -619,11 +627,12 @@ QList<QPair<QString, int>> YoutubeVideoUrlParser::getCipherOperations(PlayerConf
         if (calledFuncName.isEmpty())
             continue;
         // Determine cipher function names by signature
-        if (QRegularExpression(calledFuncName + ":\\bfunction\\b\\(\\w+\\)").match(playerSource).hasMatch()) {
+        const QString escapedCalled = QRegularExpression::escape(calledFuncName);
+        if (QRegularExpression(escapedCalled + ":\\bfunction\\b\\(\\w+\\)").match(playerSource).hasMatch()) {
             reverseFuncName = calledFuncName;
-        } else if (QRegularExpression(calledFuncName + ":\\bfunction\\b\\([a],b\\).(\\breturn\\b)?.?\\w+\\.").match(playerSource).hasMatch()) {
+        } else if (QRegularExpression(escapedCalled + ":\\bfunction\\b\\([a],b\\).(\\breturn\\b)?.?\\w+\\.").match(playerSource).hasMatch()) {
             sliceFuncName = calledFuncName;
-        } else if (QRegularExpression(calledFuncName + ":\\bfunction\\b\\(\\w+\\,\\w\\).\\bvar\\b.\\bc=a\\b").match(playerSource).hasMatch()) {
+        } else if (QRegularExpression(escapedCalled + ":\\bfunction\\b\\(\\w+\\,\\w\\).\\bvar\\b.\\bc=a\\b").match(playerSource).hasMatch()) {
             swapFuncName = calledFuncName;
         }
     }

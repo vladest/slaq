@@ -6,6 +6,8 @@
 #include <QCoreApplication>
 #include <QDebug>
 #include <QDir>
+#include <QFile>
+#include <QStandardPaths>
 #include <QProcess>
 
 #if defined(Q_OS_LINUX)
@@ -27,7 +29,7 @@ static bool exceptionHandlerCallback(const google_breakpad::MinidumpDescriptor& 
     printf("Dump path: %s\n", descriptor.path());
     const QStringList argumentList = {
         QString::fromLocal8Bit(descriptor.path()),
-        QString::number(QtSystemExceptionHandler::startTime().toTime_t()),
+        QString::number(QtSystemExceptionHandler::startTime().toSecsSinceEpoch()),
         QCoreApplication::applicationName(),
         QCoreApplication::applicationVersion(),
         QtSystemExceptionHandler::plugins(),
@@ -52,7 +54,7 @@ static bool exceptionHandlerCallback(const char *dump_dir,
             + QString::fromLocal8Bit(minidump_id) + ".dmp";
     const QStringList argumentList = {
         path,
-        QString::number(QtSystemExceptionHandler::startTime().toTime_t()),
+        QString::number(QtSystemExceptionHandler::startTime().toSecsSinceEpoch()),
         QCoreApplication::applicationName(),
         QCoreApplication::applicationVersion(),
         QtSystemExceptionHandler::plugins(),
@@ -81,7 +83,7 @@ static bool exceptionHandlerCallback(const wchar_t* dump_path,
             + QString::fromWCharArray(minidump_id, int(wcslen(minidump_id))) + ".dmp";
     const QStringList argumentList = {
         path,
-        QString::number(QtSystemExceptionHandler::startTime().toTime_t()),
+        QString::number(QtSystemExceptionHandler::startTime().toSecsSinceEpoch()),
         QCoreApplication::applicationName(),
         QCoreApplication::applicationVersion(),
         QtSystemExceptionHandler::plugins(),
@@ -98,10 +100,19 @@ static QString s_plugins;
 static QString s_buildVersion;
 static QString s_crashHandlerPath;
 
+static QString crashDumpDirectory()
+{
+    const QString base = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    const QString dirPath = QDir(base.isEmpty() ? QDir::tempPath() : base).filePath(QStringLiteral("crashes"));
+    QDir().mkpath(dirPath);
+    QFile::setPermissions(dirPath, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+    return dirPath;
+}
+
 #if defined(Q_OS_LINUX)
 QtSystemExceptionHandler::QtSystemExceptionHandler(const QString &libexecPath)
     : exceptionHandler(new google_breakpad::ExceptionHandler(
-                           google_breakpad::MinidumpDescriptor(QDir::currentPath().toStdString()),
+                           google_breakpad::MinidumpDescriptor(crashDumpDirectory().toStdString()),
                            NULL,
                            exceptionHandlerCallback,
                            NULL,
@@ -113,7 +124,7 @@ QtSystemExceptionHandler::QtSystemExceptionHandler(const QString &libexecPath)
 #elif defined(Q_OS_MACOS)
 QtSystemExceptionHandler::QtSystemExceptionHandler(const QString &libexecPath)
     : exceptionHandler(new google_breakpad::ExceptionHandler(
-                           QDir::tempPath().toStdString(),
+                           crashDumpDirectory().toStdString(),
                            NULL,
                            exceptionHandlerCallback,
                            NULL,
@@ -125,7 +136,7 @@ QtSystemExceptionHandler::QtSystemExceptionHandler(const QString &libexecPath)
 #elif defined(Q_OS_WIN)
 QtSystemExceptionHandler::QtSystemExceptionHandler(const QString &libexecPath)
     : exceptionHandler(new google_breakpad::ExceptionHandler(
-                           QDir::tempPath().toStdWString(),
+                           crashDumpDirectory().toStdWString(),
                            NULL,
                            exceptionHandlerCallback,
                            NULL,

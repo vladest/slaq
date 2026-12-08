@@ -1,6 +1,6 @@
-import QtQuick 2.11
-import QtQuick.Controls 2.4
-import QtQuick.Layouts 1.3
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
 import ".."
 import "../pages"
 
@@ -11,7 +11,7 @@ Drawer {
     bottomMargin: Theme.paddingMedium
 
     edge: Qt.RightEdge
-    width: 0.6 * window.width
+    width: Math.min(640, Math.max(360, 0.45 * window.width))
     height: window.height - Theme.paddingMedium
     property string channelName: ""
     property int parentMessageIndex: -1
@@ -21,25 +21,67 @@ Drawer {
 
     property alias atBottom: repliesListView.atYEnd
 
+    function activeThreadTs() {
+        if (modelMsg && modelMsg.ThreadTs && modelMsg.ThreadTs !== "") {
+            return modelMsg.ThreadTs
+        }
+        if (modelMsg && modelMsg.SlackTimestamp) {
+            return modelMsg.SlackTimestamp
+        }
+        return ""
+    }
+
     onAboutToShow: {
-        if (parentMessageIndex !== -1) {
+        if (parentMessageIndex !== -1 && parentMessagesModel) {
             parentMessage = parentMessagesModel.messageAt(parentMessageIndex)
-            //no thread model. Need to create one
             repliesListView.model = parentMessagesModel.createThread(parentMessage)
-            console.log("thread", parentMessagesModel, parentMessageIndex, modelMsg.ThreadTs)
+            console.log("thread", parentMessagesModel, parentMessageIndex, activeThreadTs())
         }
     }
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: Theme.paddingSmall
-        spacing: Theme.paddingMedium
-        Label {
+        anchors.margins: Theme.paddingMedium
+        spacing: Theme.paddingSmall
+
+        RowLayout {
             Layout.fillWidth: true
-            font.bold: true
-            font.pixelSize: Theme.fontSizeHuge
-            text: qsTr("Message thread on channel: #") + repliesDialog.channelName
+            spacing: Theme.paddingSmall
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 0
+
+                Label {
+                    Layout.fillWidth: true
+                    font.bold: true
+                    font.pixelSize: Theme.fontSizeLarge
+                    text: qsTr("Thread")
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    font.pixelSize: 12
+                    opacity: 0.7
+                    text: "#" + repliesDialog.channelName
+                    elide: Text.ElideRight
+                }
+            }
+
+            ToolButton {
+                text: "✕"
+                font.pixelSize: 16
+                onClicked: repliesDialog.close()
+            }
         }
+
+        Rectangle {
+            Layout.fillWidth: true
+            height: 1
+            color: palette.mid
+            opacity: 0.5
+        }
+
         MessageListView {
             id: repliesListView
             messageInput: msgInput
@@ -51,14 +93,14 @@ Drawer {
         MessageInput {
             id: msgInput
             Layout.fillWidth: true
-            placeholder: qsTr("Message %1%2").arg("#").arg(channelName)
-            onSendMessage: {
+            placeholder: qsTr("Reply in thread...")
+            onSendMessage: function(content) {
                 if (parentMessage != undefined) {
                     if (updating) {
                         SlackClient.updateMessage(teamId, channel.id, content, messageSlackTime)
                         updating = false
                     } else {
-                        SlackClient.postMessage(teamRoot.teamId, channel.id, content, modelMsg.ThreadTs)
+                        SlackClient.postMessage(teamRoot.teamId, channel.id, content, repliesDialog.activeThreadTs())
                     }
                 }
             }

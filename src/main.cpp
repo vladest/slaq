@@ -3,17 +3,24 @@
 #include <QQmlApplicationEngine>
 #include <QNetworkProxyFactory>
 #include <QThread>
-#include <QTextCodec>
 #include <QQuickStyle>
+
+#include <QtGui/qpa/qplatformtheme.h>
+
 #include <QFontDatabase>
+#include <QLocalServer>
+#include <QLocalSocket>
+#include <QWindow>
 
 #include "slackclient.h"
+#include "slackoauthmanager.h"
 #include "networkaccessmanagerfactory.h"
 #include "notificationlistener.h"
 #include "filemodel.h"
 #include "emojiprovider.h"
 #include "imagescache.h"
 #include "slackclientthreadspawner.h"
+#include "slacksecurity.h"
 #include "emojiinfo.h"
 #include "teaminfo.h"
 #include "QQmlObjectListModel.h"
@@ -26,8 +33,6 @@
 int main(int argc, char *argv[])
 {
     QtSystemExceptionHandler exceptionHandler("");
-    QApplication::setAttribute(Qt::AA_UseHighDpiPixmaps);
-    QApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
     qSetMessagePattern("[%{time h:mm:ss.zzz} %{if-debug}D%{endif}%{if-info}I%{endif}%{if-warning}W%{endif}%{if-critical}C%{endif}%{if-fatal}F%{endif}] %{file}:%{line} - %{message}");
     qputenv("QT_QUICK_CONTROLS_MATERIAL_VARIANT", "Dense");
 //    qputenv("GST_DEBUG_NO_COLOR", "1");
@@ -35,20 +40,47 @@ int main(int argc, char *argv[])
 //    qputenv("GST_DEBUG_FILE", "gst_debug.log");
 
     QApplication app(argc, argv);
+    QApplication::setWheelScrollLines(6);
 
     app.setOrganizationName(QStringLiteral("Martin Sandsmark"));
     app.setApplicationName(QStringLiteral("Slaq"));
     app.setApplicationVersion(QString(SLAQ_VERSION));
 
-    QTextCodec::setCodecForLocale(QTextCodec::codecForName("UTF-8"));
+    // If invoked by the OS as a custom URI scheme handler (e.g. `slaq slaq://oauth/callback?...`),
+    // forward the redirect URI to the already-running instance via a user-scoped QLocalSocket and exit.
+    const QString runtimeDir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+    const QString oauthIpcName = runtimeDir.isEmpty()
+                                     ? QStringLiteral("slaq_oauth_ipc_%1").arg(qEnvironmentVariable("USER", QStringLiteral("user")))
+                                     : QDir(runtimeDir).filePath(QStringLiteral("slaq_oauth_ipc"));
+    const QStringList cliArgs = app.arguments();
+    if (cliArgs.size() > 1) {
+        const QUrl candidateUrl(cliArgs.at(1));
+        if (candidateUrl.isValid()
+            && candidateUrl.scheme().compare(QStringLiteral("slaq"), Qt::CaseInsensitive) == 0) {
+            QLocalSocket socket;
+            socket.connectToServer(oauthIpcName, QIODevice::WriteOnly);
+            if (socket.waitForConnected(1500)) {
+                socket.write(candidateUrl.toEncoded().left(8192));
+                socket.flush();
+                socket.waitForBytesWritten(1500);
+                socket.disconnectFromServer();
+                return 0;
+            }
+        }
+    }
+
     QNetworkProxyFactory::setUseSystemConfiguration(true);
 
     QSettings settings;
+    SlackSecurity::restrictFilePermissions(settings.fileName());
     QQuickStyle::setStyle(settings.value("style", QStringLiteral("Material")).toString());
-    settings.setValue("style", QQuickStyle::name());
 
-    int emojiFontId = QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/TwitterColorEmoji_df.ttf"));
-    qDebug() << "emoji fonts:" << QFontDatabase::applicationFontFamilies(emojiFontId);
+    int emojiFontId = QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/NotoColorEmoji.ttf"));
+    const QStringList emojiFamilies = QFontDatabase::applicationFontFamilies(emojiFontId);
+    qDebug() << "emoji fonts:" << emojiFamilies;
+    if (!emojiFamilies.isEmpty()) {
+        ImagesCache::instance()->setEmojiFontFamily(emojiFamilies.constFirst());
+    }
 
     QQmlApplicationEngine engine;
     engine.setNetworkAccessManagerFactory(new NetworkAccessManagerFactory());
@@ -77,6 +109,7 @@ int main(int argc, char *argv[])
     qmlRegisterUncreatableType<SlackUser>("com.iskrembilen", 1, 0, "User", "Only instantiated by c++");
     qmlRegisterUncreatableType<Chat>("com.iskrembilen", 1, 0, "Chat", "Only instantiated by c++");
     qmlRegisterUncreatableType<SlackTeamClient>("com.iskrembilen", 1, 0, "SlackTeamClient", "Only instantiated by c++");
+    qmlRegisterUncreatableType<SlackOAuthManager>("com.iskrembilen", 1, 0, "SlackOAuthManager", "Only instantiated by c++");
     qmlRegisterUncreatableType<FileShare>("com.iskrembilen", 1, 0, "FileShare", "Only instantiated by c++");
     qmlRegisterUncreatableType<FilesSharesModel>("com.iskrembilen", 1, 0, "FilesSharesModel", "Only instantiated by c++");
 
@@ -84,11 +117,20 @@ int main(int argc, char *argv[])
                                                          QStringLiteral("!!!"));
     qmlRegisterUncreatableType<EmojiInfo>("SlaqQmlModels", 1, 0, "EmojiInfo", QStringLiteral("!!!"));
 
-    qmlRegisterRevision<QQuickLabel, 3>("SlackComponents", 1, 0);
+    qmlRegisterRevision<QQuickText, 6>("SlackComponents", 1, 0);
+    qmlRegisterRevision<QQuickLabel, 6>("SlackComponents", 1, 0);
     qmlRegisterType<SlackText>("SlackComponents", 1, 0, "SlackText");
 
     //SlackConfig::clearWebViewCache();
-    engine.rootContext()->setContextProperty("availableStyles", QQuickStyle::availableStyles());
+    const QStringList availableStyles = {
+        QStringLiteral("Basic"),
+        QStringLiteral("Fusion"),
+        QStringLiteral("Imagine"),
+        QStringLiteral("Material"),
+        QStringLiteral("Universal"),
+        QStringLiteral("FluentWinUI3")
+    };
+    engine.rootContext()->setContextProperty("availableStyles", availableStyles);
     //instantiate ImageCache
     engine.rootContext()->setContextProperty(QStringLiteral("ImagesCache"), ImagesCache::instance());
     engine.addImageProvider(QStringLiteral("emoji"), new EmojiProvider);
@@ -97,9 +139,37 @@ int main(int argc, char *argv[])
     QPointer<SlackClientThreadSpawner> _slackThread = new SlackClientThreadSpawner(qApp);
 
     engine.rootContext()->setContextProperty(QStringLiteral("SlackClient"), _slackThread);
+    engine.rootContext()->setContextProperty(QStringLiteral("SlackOAuth"), _slackThread->oauthManager());
     engine.rootContext()->setContextProperty(QStringLiteral("teamsModel"), _slackThread->teamsModel());
     engine.rootContext()->setContextProperty(QStringLiteral("SlackConfig"), SlackConfig::instance());
     _slackThread->start();
+
+    // Listen for custom URI scheme OAuth callbacks forwarded by secondary launches.
+    QLocalServer oauthIpcServer;
+    oauthIpcServer.setSocketOptions(QLocalServer::UserAccessOption);
+    QLocalServer::removeServer(oauthIpcName);
+    if (oauthIpcServer.listen(oauthIpcName)) {
+        QObject::connect(&oauthIpcServer, &QLocalServer::newConnection, &app, [&]() {
+            while (QLocalSocket *client = oauthIpcServer.nextPendingConnection()) {
+                QObject::connect(client, &QLocalSocket::readyRead, &app, [&, client]() {
+                    const QByteArray payload = client->read(8192).trimmed();
+                    if (!payload.isEmpty() && _slackThread) {
+                        const QUrl redirectUrl = QUrl::fromEncoded(payload);
+                        if (_slackThread->handleOAuthRedirectUrl(redirectUrl)) {
+                            for (QObject *root : engine.rootObjects()) {
+                                if (auto *win = qobject_cast<QWindow *>(root)) {
+                                    win->showNormal();
+                                    win->raise();
+                                    win->requestActivate();
+                                }
+                            }
+                        }
+                    }
+                });
+                QObject::connect(client, &QLocalSocket::disconnected, client, &QObject::deleteLater);
+            }
+        });
+    }
 
     QObject::connect(&app, &QCoreApplication::aboutToQuit, [&]() {
         _slackThread->quit();

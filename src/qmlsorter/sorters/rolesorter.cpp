@@ -58,9 +58,10 @@ int RoleSorter::compare(const QModelIndex &sourceLeft, const QModelIndex& source
     QPair<QVariant, QVariant> pair = sourceData(sourceLeft, sourceRight, proxyModel);
     QVariant leftValue = pair.first;
     QVariant rightValue = pair.second;
-    if (leftValue < rightValue)
+    const auto cmp = QVariant::compare(leftValue, rightValue);
+    if (cmp == QPartialOrdering::Less)
         return -1;
-    if (leftValue > rightValue)
+    if (cmp == QPartialOrdering::Greater)
         return 1;
     return 0;
 }

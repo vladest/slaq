@@ -1,7 +1,7 @@
-import QtQuick 2.11
-import QtQuick.Controls 2.4
-import QtQuick.Dialogs 1.2
-import QtQuick.Layouts 1.3
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Dialogs
+import QtQuick.Layouts
 import com.iskrembilen 1.0
 
 import "."
@@ -52,37 +52,38 @@ Page {
         property string channelId: ""
         property date ts
         property string slackts
-        icon: StandardIcon.Warning
-        standardButtons: StandardButton.Yes | StandardButton.Cancel
+        buttons: MessageDialog.Yes | MessageDialog.Cancel
         text: qsTr("You going to delete message. Are you sure?")
-        onYes: {
+        onAccepted: {
             SlackClient.deleteMessage(teamId, channelId, slackts)
         }
     }
 
     Connections {
         target: SlackClient
-        onInitSuccess: {
+        function onInitSuccess(teamId) {
             if (teamRoot.teamId == teamId) {
                 var _lastChannelId = SlackClient.lastChannel(teamRoot.teamId);
                 console.log("loading page. adding channel component:", _lastChannelId, teamRoot.teamId)
-                var channel = SlackClient.getChannel(teamRoot.teamId, _lastChannelId);
-                pageStack.loadChannel(channel)
+                if (_lastChannelId && _lastChannelId.length > 0) {
+                    var channel = SlackClient.getChannel(teamRoot.teamId, _lastChannelId);
+                    pageStack.loadChannel(channel)
+                }
                 loadingData = false
             }
         }
 
-        onTestLoginFail: {
+        function onTestLoginFail(teamId) {
             //TODO: inform main to open login dialog
             //pageStack.push(Qt.resolvedUrl("pages/LoginPage.qml"))
         }
-        onChannelJoined: {
+        function onChannelJoined(teamId, channelId) {
             if (teamRoot.teamId == teamId) {
                 var _chat = SlackClient.getChannel(teamRoot.teamId, channelId);
                 pageStack.loadChannel(_chat)
             }
         }
-        onChannelLeft: {
+        function onChannelLeft(teamId, channelId) {
             if (teamRoot.teamId == teamId) {
                 var _chat = SlackClient.getGeneralChannel(teamRoot.teamId);
                 pageStack.loadChannel(_chat)
@@ -114,10 +115,17 @@ Page {
                     return
                 }
 
+                if (_channel && _channel.id === channel.id && pageStack.item != null) {
+                    return
+                }
+
                 console.warn("channel loader start for", channel.name)
-                pageStack.active = false
                 _channel = channel
-                pageStack.active = true
+                if (pageStack.item != null) {
+                    pageStack.item.channel = _channel
+                } else {
+                    pageStack.active = true
+                }
             }
 
             BusyIndicator {

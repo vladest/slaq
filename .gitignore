@@ -1,3 +1,8 @@
 slaq.pro.user
 .qmake.conf
 localconfig.pri
+*.conf
+slack_reg.txt
+*.dmp
+dump_ch_*.json
+build-qt6/

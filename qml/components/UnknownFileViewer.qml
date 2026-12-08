@@ -1,4 +1,4 @@
-import QtQuick 2.11
+import QtQuick
 
 Item {
     width: rect.width
@@ -17,7 +17,7 @@ Item {
             anchors.centerIn: parent
             text: fileshare.name
             wrapMode: Text.WordWrap
-            textFormat: Text.RichText
+            textFormat: Text.PlainText
             renderType: Text.QtRendering
         }
     }

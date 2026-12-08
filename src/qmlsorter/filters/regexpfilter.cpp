@@ -45,7 +45,7 @@ void RegExpFilter::setPattern(const QString& pattern)
         return;
 
     m_pattern = pattern;
-    m_regExp.setPattern(pattern);
+    updateRegExp();
     Q_EMIT patternChanged();
     invalidate();
 }
@@ -77,7 +77,7 @@ void RegExpFilter::setSyntax(RegExpFilter::PatternSyntax syntax)
         return;
 
     m_syntax = syntax;
-    m_regExp.setPatternSyntax(static_cast<QRegExp::PatternSyntax>(syntax));
+    updateRegExp();
     Q_EMIT syntaxChanged();
     invalidate();
 }
@@ -98,15 +98,37 @@ void RegExpFilter::setCaseSensitivity(Qt::CaseSensitivity caseSensitivity)
         return;
 
     m_caseSensitivity = caseSensitivity;
-    m_regExp.setCaseSensitivity(caseSensitivity);
+    updateRegExp();
     Q_EMIT caseSensitivityChanged();
     invalidate();
+}
+
+void RegExpFilter::updateRegExp()
+{
+    QString effectivePattern = m_pattern;
+    switch (m_syntax) {
+    case Wildcard:
+    case WildcardUnix:
+        effectivePattern = QRegularExpression::wildcardToRegularExpression(m_pattern);
+        break;
+    case FixedString:
+        effectivePattern = QRegularExpression::escape(m_pattern);
+        break;
+    case RegExp:
+    case RegExp2:
+    case W3CXmlSchema11:
+        break;
+    }
+    m_regExp.setPattern(effectivePattern);
+    m_regExp.setPatternOptions(m_caseSensitivity == Qt::CaseInsensitive
+                               ? QRegularExpression::CaseInsensitiveOption
+                               : QRegularExpression::NoPatternOption);
 }
 
 bool RegExpFilter::filterRow(const QModelIndex& sourceIndex, const QQmlSortFilterProxyModel& proxyModel) const
 {
     QString string = sourceData(sourceIndex, proxyModel).toString();
-    return m_regExp.indexIn(string) != -1;
+    return m_regExp.match(string).hasMatch();
 }
 
 }

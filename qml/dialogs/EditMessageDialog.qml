@@ -1,8 +1,9 @@
-import QtQuick 2.11
-import QtQuick.Controls 2.4
-import QtQuick.Dialogs 1.3 as QQDialogs
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Dialogs as QQDialogs
 import ".."
 import "../pages"
+import "../components"
 
 LazyLoadDialog {
     property string teamId
@@ -57,6 +58,7 @@ LazyLoadDialog {
             contentWidth: column.width
             contentHeight: column.height
             clip: true
+            ScrollBar.vertical: ModernScrollBar {}
             Column {
                 id: column
                 width: page.width

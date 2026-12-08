@@ -1,12 +1,12 @@
-import QtQuick 2.11
-import QtQuick.Controls 2.4
-import QtQuick.Layouts 1.3
-import QtQuick.Window 2.3
-import QtQuick.Controls.Material 2.4
-import QtQuick.Controls.Universal 2.4
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQuick.Window
+import QtQuick.Controls.Material
+import QtQuick.Controls.Universal
 
-import Qt.labs.settings 1.0
-import Qt.labs.platform 1.0 as Platform
+import QtCore
+import Qt.labs.platform as Platform
 import com.iskrembilen 1.0
 import "."
 import "pages"
@@ -20,6 +20,9 @@ ApplicationWindow {
     width: Screen.desktopAvailableWidth
     height: Screen.desktopAvailableHeight
 
+    onPaletteChanged: {
+        console.log("on palette changed")
+    }
 
     property alias teamsSwipe: teamsSwipe
     property alias emojiSelector: emojiSelector
@@ -60,20 +63,16 @@ ApplicationWindow {
         }
     }
 
-    Material.theme: settings.theme
-    Universal.theme: settings.theme
-    Material.accent: Material.Teal
-
     Platform.SystemTrayIcon {
         id: trayIcon
         visible: available
-        iconSource: window.totalUnreadChannelMessages > 0 && window.totalUnreadIMMessages > 0 ?
-                        "qrc:/icons/slaq_ch_im.png" :
-                        (window.totalUnreadChannelMessages > 0 ?
-                             "qrc:/icons/slaq_ch.png" :
-                             (window.totalUnreadIMMessages > 0 ?
-                                  "qrc:/icons/slaq_im.png" :
-                                  "qrc:/icons/slaq.png"))
+        icon.source: window.totalUnreadChannelMessages > 0 && window.totalUnreadIMMessages > 0 ?
+                         "qrc:/icons/slaq_ch_im.png" :
+                         (window.totalUnreadChannelMessages > 0 ?
+                              "qrc:/icons/slaq_ch.png" :
+                              (window.totalUnreadIMMessages > 0 ?
+                                   "qrc:/icons/slaq_im.png" :
+                                   "qrc:/icons/slaq.png"))
 
         onActivated: {
             if (window.visible) {
@@ -88,11 +87,10 @@ ApplicationWindow {
 
     Settings {
         id: settings
-        property string emojisSet
         property string style
         property alias width: window.width
         property alias height: window.height
-        property int theme: Material.System
+        property int theme: Material.Dark
         property bool loadOnlyLastTeam: true
         property bool unloadViewOnTeamSwitch: false
         property bool cacheSlackImages: true
@@ -158,7 +156,7 @@ ApplicationWindow {
 
     Connections {
         target: SlackClient
-        onTeamLeft: {
+        function onTeamLeft(teamId) {
             teamsSwipe.indexToLoad = 0
         }
     }
@@ -223,7 +221,7 @@ ApplicationWindow {
                                     anchors.centerIn: parent
                                     width: Theme.headerSize - 2
                                     height: Theme.headerSize - 2
-                                    source: model.icons.length > 1 ? "image://emoji/slack/" + model.icons[1] : ""
+                                    source: model.icons.length > 1 && model.icons[1].length > 0 ? "image://emoji/slack/" + model.icons[1] : ""
                                     smooth: true
                                 }
                                 Rectangle {
@@ -263,7 +261,7 @@ ApplicationWindow {
                             }
                             Connections {
                                 target: SlackClient
-                                onChannelCountersUpdated: {
+                                function onChannelCountersUpdated(teamId, channelId, unreadMessages, unreadPersonalMessages) {
                                     if (teamId === model.teamId) {
                                         //unread_messages
                                         var totalIm = 0;
@@ -304,7 +302,8 @@ ApplicationWindow {
 
                 ToolButton {
                     text: "➕"
-                    font.family: "Twitter Color Emoji"
+                    font.family: ImagesCache.emojiFontFamily
+                    font.pixelSize: 20
                     onClicked: {
                         loginDialog.open()
                     }
@@ -312,45 +311,81 @@ ApplicationWindow {
             }
             ToolSeparator {}
 
-            TextField {
-                id: searchInput
-                placeholderText: qsTr("Search...")
-                // workaround for bug in Material l'n'f
-                background.width: width
+            Rectangle {
+                id: searchBox
                 Layout.fillWidth: true
-                rightPadding: closeButton.width + Theme.paddingSmall
-                leftPadding: doSearchButton.width + Theme.paddingMedium
-                Material.accent: "transparent"
-                onAccepted: {
-                    SlackClient.searchMessages(teamsSwipe.currentItem.item.teamId, searchInput.text)
-                }
-                EmojiToolButton {
-                    id: doSearchButton
-                    padding: 0
-                    anchors.left: parent.left
-                    anchors.rightMargin: -Theme.paddingSmall
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.verticalCenterOffset: -2
-                    width: searchInput.contentHeight
-                    height: searchInput.contentHeight
-                    text: "🔍"
-                    onClicked: {
-                        SlackClient.searchMessages(teamsSwipe.currentItem.item.teamId, searchInput.text)
+                Layout.preferredHeight: 34
+                Layout.alignment: Qt.AlignVCenter
+                Layout.leftMargin: 4
+                Layout.rightMargin: 4
+                radius: 8
+                color: searchInput.activeFocus
+                       ? Qt.rgba(window.palette.windowText.r, window.palette.windowText.g, window.palette.windowText.b, 0.12)
+                       : Qt.rgba(window.palette.windowText.r, window.palette.windowText.g, window.palette.windowText.b, 0.08)
+                border.width: 1
+                border.color: searchInput.activeFocus
+                              ? "#1d9bd1"
+                              : Qt.rgba(window.palette.windowText.r, window.palette.windowText.g, window.palette.windowText.b, 0.18)
+
+                Behavior on color { ColorAnimation { duration: 120 } }
+                Behavior on border.color { ColorAnimation { duration: 120 } }
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 6
+                    spacing: 6
+
+                    EmojiToolButton {
+                        id: doSearchButton
+                        padding: 0
+                        iconPixelSize: 16
+                        Layout.preferredWidth: 24
+                        Layout.preferredHeight: 24
+                        Layout.alignment: Qt.AlignVCenter
+                        text: "🔍"
+                        opacity: searchInput.activeFocus ? 1.0 : 0.75
+                        onClicked: {
+                            if (teamsSwipe.currentItem && teamsSwipe.currentItem.item && searchInput.text.trim().length > 0) {
+                                SlackClient.searchMessages(teamsSwipe.currentItem.item.teamId, searchInput.text)
+                            } else {
+                                searchInput.forceActiveFocus()
+                            }
+                        }
                     }
-                }
-                EmojiToolButton {
-                    id: closeButton
-                    padding: 0
-                    anchors.right: parent.right
-                    anchors.rightMargin: -Theme.paddingSmall
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.verticalCenterOffset: -2
-                    width: searchInput.contentHeight
-                    height: searchInput.contentHeight
-                    text: "✖️"
-                    visible: searchInput.text !== ""
-                    onClicked: {
-                        searchInput.text = ""
+
+                    TextField {
+                        id: searchInput
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        placeholderText: qsTr("Search...")
+                        verticalAlignment: TextInput.AlignVCenter
+                        leftPadding: 0
+                        rightPadding: 0
+                        topPadding: 0
+                        bottomPadding: 0
+                        selectByMouse: true
+                        background: Item {}
+                        onAccepted: {
+                            if (teamsSwipe.currentItem && teamsSwipe.currentItem.item && searchInput.text.trim().length > 0) {
+                                SlackClient.searchMessages(teamsSwipe.currentItem.item.teamId, searchInput.text)
+                            }
+                        }
+                    }
+
+                    ToolButton {
+                        id: closeButton
+                        padding: 0
+                        Layout.preferredWidth: 24
+                        Layout.preferredHeight: 24
+                        Layout.alignment: Qt.AlignVCenter
+                        text: "✕"
+                        font.pixelSize: 13
+                        visible: searchInput.text !== ""
+                        onClicked: {
+                            searchInput.text = ""
+                            searchInput.forceActiveFocus()
+                        }
                     }
                 }
             }
@@ -358,10 +393,33 @@ ApplicationWindow {
             ToolSeparator {}
 
             ToolButton {
-                text: qsTr("⋮")
+                id: burgerMenuButton
+                Layout.preferredWidth: 38
+                Layout.preferredHeight: 38
+                Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+                padding: 0
+                hoverEnabled: true
+                ToolTip.visible: hovered
+                ToolTip.delay: 400
+                ToolTip.text: qsTr("Menu")
                 onClicked: menu.open()
 
-                Layout.alignment: Qt.AlignRight
+                contentItem: Item {
+                    Column {
+                        anchors.centerIn: parent
+                        spacing: 4
+                        Repeater {
+                            model: 3
+                            Rectangle {
+                                width: 18
+                                height: 2
+                                radius: 1
+                                color: burgerMenuButton.palette.windowText
+                                opacity: burgerMenuButton.hovered ? 1.0 : 0.82
+                            }
+                        }
+                    }
+                }
 
                 Menu {
                     id: menu
@@ -414,6 +472,19 @@ ApplicationWindow {
     Component.onCompleted: {
         completed = true
         tabBar.setCurrentIndex(teamsSwipe.indexToLoad)
+        if (settings.theme === 0) {
+            Material.theme = Material.Light
+            Universal.theme = Universal.Light
+        } else {
+            Material.theme = Material.Dark
+            Universal.theme = Universal.Dark
+        }
+        Material.accent = Material.Teal
+
+//        Material.theme: settings.theme == 0 ? Material.Light : Material.Dark
+//        Universal.theme: settings.theme == 0 ? Universal.Light : Universal.Dark
+
+        console.log("palette", window.palette, window.palette.windowText, Material.theme, Material.primaryTextColor)
     }
 
     SwipeView {

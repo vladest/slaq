@@ -2,6 +2,7 @@
 
 #include <QString>
 #include <QObject>
+#include <QMutex>
 #include <QtQml>
 #include "UsersModel.h"
 #include "ChatsModel.h"
@@ -23,6 +24,7 @@ class TeamInfo: public QObject {
     Q_PROPERTY(QString enterpriseId READ enterpriseId WRITE setEnterpriseId NOTIFY enterpriseIdChanged)
     Q_PROPERTY(QString enterpriseName READ enterpriseName WRITE setEnterpriseName NOTIFY enterpriseNameChanged)
     Q_PROPERTY(QString teamToken READ teamToken WRITE setTeamToken NOTIFY teamTokenChanged)
+    Q_PROPERTY(QString teamCookie READ teamCookie WRITE setTeamCookie NOTIFY teamCookieChanged)
     Q_PROPERTY(QString lastChannel READ lastChannel WRITE setLastChannel NOTIFY lastChannelChanged)
     Q_PROPERTY(QString selfId READ selfId CONSTANT)
     Q_PROPERTY(SlackUser* selfUser READ selfUser CONSTANT)
@@ -31,6 +33,7 @@ class TeamInfo: public QObject {
 
 public:
     explicit TeamInfo(QObject *parent = nullptr);
+    ~TeamInfo() override;
 
     bool operator==(const TeamInfo &rhs) const {
         return rhs.m_teamId == m_teamId;
@@ -45,11 +48,12 @@ public:
     QString domain() const { return m_domain; }
     QStringList icons() const { return m_icons; }
     QString teamToken() const { return m_teamToken; }
+    QString teamCookie() const { return m_teamCookie; }
     QString emailDomain() const { return m_emailDomain; }
     bool imageDefault() const { return m_imageDefault; }
     QString enterpriseId() const { return m_enterpriseId; }
     QString enterpriseName() const { return m_enterpriseName; }
-    QString lastChannel() const { return m_lastChannel; }
+    QString lastChannel() const;
     ChatsModel *chats() const;
     UsersModel* users() const;
     SearchMessagesModel *searches() const;
@@ -76,6 +80,7 @@ public slots:
     void setEnterpriseId(const QString& enterpriseId);
     void setEnterpriseName(const QString& enterpriseName);
     void setTeamToken(const QString& teamToken);
+    void setTeamCookie(const QString& teamCookie);
     void setLastChannel(const QString& lastChannel);
     void addUsersData(const QList<QPointer<SlackUser> > &users, bool last);
     void addConversationsData(const QList<Chat *> &chats, bool last);
@@ -90,6 +95,7 @@ signals:
     void enterpriseIdChanged(QString enterpriseId);
     void enterpriseNameChanged(QString enterpriseName);
     void teamTokenChanged(QString teamToken);
+    void teamCookieChanged(QString teamCookie);
     void lastChannelChanged(QString lastChannel);
     void chatsChanged(ChatsModel* chats);
     void usersChanged(UsersModel* users);
@@ -105,8 +111,10 @@ private:
     QString m_enterpriseId;
     QString m_enterpriseName;
     QString m_teamToken;
+    QString m_teamCookie;
     QString m_lastChannel;
     QString m_selfId;
+    mutable QMutex m_lastChannelMutex;
 
     ChatsModel* m_chats{};
     UsersModel* m_users{};

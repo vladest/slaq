@@ -1,7 +1,8 @@
-import QtQuick 2.11
-import QtQuick.Window 2.3
-import QtQuick.Controls 2.4
+import QtQuick
+import QtQuick.Window
+import QtQuick.Controls
 import "../pages"
+import "../components"
 import ".."
 
 LazyLoadDialog {
@@ -20,6 +21,8 @@ LazyLoadDialog {
 
         Flickable {
             anchors.fill: parent
+            clip: true
+            ScrollBar.vertical: ModernScrollBar {}
 
             contentWidth: column.width
             contentHeight: column.height
@@ -44,7 +47,7 @@ LazyLoadDialog {
 
                 Label {
                     x: aboutDialog.padding
-                    width: parent.width - Theme.paddingLarge * (Screen.sizeCategory >= Screen.Large ? 4 : 2)
+                    width: parent.width - Theme.paddingLarge * 2
                     wrapMode: Text.Wrap
                     text: qsTr("Unoffical Slack client which doesn't eat all your RAM")
                     font.pointSize: Theme.fontSizeSmall
@@ -52,7 +55,7 @@ LazyLoadDialog {
 
                 Label {
                     x: aboutDialog.padding
-                    width: parent.width - Theme.paddingLarge * (Screen.sizeCategory >= Screen.Large ? 4 : 2)
+                    width: parent.width - Theme.paddingLarge * 2
                     wrapMode: Text.Wrap
                     font.pointSize: Theme.fontSizeSmall
                     text: qsTr("Browse channel and post new messages. Channels are updated real-time when new messages are posted.")
@@ -60,10 +63,10 @@ LazyLoadDialog {
 
                 Label {
                     x: aboutDialog.padding
-                    width: parent.width - Theme.paddingLarge * (Screen.sizeCategory >= Screen.Large ? 4 : 2)
+                    width: parent.width - Theme.paddingLarge * 2
                     font.pointSize: Theme.fontSizeSmall
                     text: qsTr("Source code and issues in <a href='%1'>Github</a>.").arg("https://github.com/sandsmark/slaq")
-                    onLinkActivated: Qt.openUrlExternally(link)
+                    onLinkActivated: function(link) { SlackClient.openExternalUrl(link) }
                 }
             }
         }

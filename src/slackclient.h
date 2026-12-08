@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <QObject>
 #include <QPointer>
 #include <QImage>
@@ -10,6 +11,7 @@
 #include <QThread>
 #include <QtQml>
 #include <QtNetwork/QNetworkAccessManager>
+#include <QtNetwork/QNetworkInformation>
 #include <QtNetwork/QNetworkReply>
 
 #include "slackconfig.h"
@@ -23,7 +25,11 @@ class SlackTeamClient : public QObject
 
 
 public:
-    explicit SlackTeamClient(QObject *spawner, const QString& teamId, const QString &accessToken = QString(""), QObject *parent = nullptr);
+    explicit SlackTeamClient(QObject *spawner,
+                             const QString& teamId,
+                             const QString &accessToken = QString(""),
+                             const QString &sessionCookie = QString(""),
+                             QObject *parent = nullptr);
     virtual ~SlackTeamClient();
 
     Q_INVOKABLE void setAppActive(bool active);
@@ -106,6 +112,7 @@ signals:
     void usersDataChanged(const QList<QPointer<SlackUser>>& users, bool last);
     void conversationsDataChanged(const QList<Chat*>& chats, bool last);
     void conversationMembersChanged(const QString &channelId, const QStringList& members, bool last);
+    void badgeCountsUpdated(const QString &teamId, int unreadActivity, int unreadMentions);
 
 public slots:
     void startConnections();
@@ -136,7 +143,8 @@ public slots:
     Chat *getChannel(const QString& channelId);
 
     void requestTeamInfo();
-    void requestConversationsList(const QString& cursor);
+    void requestConversationsList(const QString& cursor, bool useUserConversations = true, bool browseOnly = false);
+    void loadBrowseableChannels();
     void requestConversationMembers(const QString& channelId, const QString& cursor);
     void requestConversationInfo(const QString& channelId);
 
@@ -157,6 +165,7 @@ public slots:
 
     QString userName(const QString &userId);
     QString lastChannel();
+    void setSaveOnDestroy(bool save) { m_saveOnDestroy = save; }
     bool isOnline() const;
     bool isDevice() const;
     void onFetchMoreSearchData(const QString& query, int page);
@@ -174,7 +183,7 @@ private slots:
     void handleCommonReply();
     void handlePostFile();
     void handleCreateChatReply();
-    void handleNetworkAccessibleChanged(QNetworkAccessManager::NetworkAccessibility accessible);
+    void handleNetworkReachabilityChanged(QNetworkInformation::Reachability reachability);
     void handleStreamStart();
     void handleStreamEnd();
 
@@ -205,6 +214,7 @@ private:
     bool appActive;
     QString activeWindow;
 
+    void applyAuthHeaders(QNetworkRequest &request) const;
     QNetworkReply *executePost(const QString& method, const QMap<QString, QString> &data);
     QNetworkReply *executePostWithFile(const QString& method, const QMap<QString, QString> &,
                                        QFile *file, const QString &fileFormData = QString());
@@ -220,6 +230,8 @@ private:
     void parseMessageUpdate(const QJsonObject& message);
     void parseReactionUpdate(const QJsonObject& message);
     void parseChannelMarkUpdate(const QJsonObject& message);
+    void parseBadgeCountsUpdate(const QJsonObject& message);
+    void parseActivityUpdate(const QJsonObject& message);
     void parsePresenceChange(const QJsonObject& message, bool force = false);
     void parseNotification(const QJsonObject& message);
 
@@ -237,17 +249,21 @@ private:
     QPointer<SlackStream> stream;
     QPointer<QTimer> reconnectTimer;
 
-    QNetworkAccessManager::NetworkAccessibility networkAccessible;
+    bool m_networkAccessible { true };
 
     TeamInfo m_teamInfo;
-    ClientStates m_state { ClientStates::UNINITIALIZED };
-    ClientStatus m_status { ClientStatus::UNDEFINED };
+    std::atomic<ClientStates> m_state { ClientStates::UNINITIALIZED };
+    std::atomic<ClientStatus> m_status { ClientStatus::UNDEFINED };
     QObject *m_spawner { nullptr };
 
     static const QMap<QString, QString> kSlackErrors;
     QTimer m_presenceRequestTimer;
     QStringList m_presenceRequestIds;
     QMutex m_presenceRequestMutex;
+    QSet<QString> m_fetchedChannelDetails;
+    QSet<QString> m_loadingMessages;
+    bool m_browseableChannelsLoaded { false };
+    bool m_saveOnDestroy { true };
 };
 
 QML_DECLARE_TYPE(SlackTeamClient)

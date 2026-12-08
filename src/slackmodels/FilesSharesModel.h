@@ -21,6 +21,7 @@ public:
     Q_ENUM(FileSharesFields)
 
     FilesSharesModel(QObject *parent, const QString& teamId);
+    ~FilesSharesModel() override;
 
     int rowCount(const QModelIndex &parent) const override;
     QVariant data(const QModelIndex &index, int role) const override;

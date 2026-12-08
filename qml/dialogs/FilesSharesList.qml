@@ -1,7 +1,8 @@
-import QtQuick 2.11
-import QtQuick.Controls 2.4
-import QtQuick.Layouts 1.3
-import Qt.labs.platform 1.0 as Platform
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQuick.Dialogs as QQDialogs
+import QtCore
 
 import ".."
 import "../pages"
@@ -42,25 +43,24 @@ Drawer {
         }
     }
 
-    Platform.FileDialog {
+    QQDialogs.FileDialog {
         id: fileSaveDialog
         title: "Please choose file name"
         property string fileName: ""
         property url downloadUrl: ""
 
-        file: Platform.StandardPaths.writableLocation(Platform.StandardPaths.DownloadLocation) + "/" + fileName
-        fileMode: Platform.FileDialog.SaveFile
-        currentFiles: [fileName]
-        folder: Platform.StandardPaths.writableLocation(Platform.StandardPaths.DownloadLocation)
+        selectedFile: StandardPaths.writableLocation(StandardPaths.DownloadLocation) + "/" + SlackClient.sanitizeFilename(fileName)
+        fileMode: QQDialogs.FileDialog.SaveFile
+        currentFolder: StandardPaths.writableLocation(StandardPaths.DownloadLocation)
         onAccepted: {
             progressBar.value = 0
-            downloadManager.append(downloadUrl, file, SlackClient.teamToken(teamId))
+            downloadManager.append(downloadUrl, selectedFile, SlackClient.teamToken(teamId))
         }
     }
 
     Connections {
         target: downloadManager
-        onDownloaded: {
+        function onDownloaded(url, progress) {
             console.log("downloading", progress, url.toString(), fileSaveDialog.downloadUrl)
             if (url === fileSaveDialog.downloadUrl) {
                 progressBar.value = progress
@@ -119,14 +119,14 @@ Drawer {
             id: listView
             Layout.fillWidth: true
             Layout.fillHeight: true
-            ScrollIndicator.vertical: ScrollIndicator { }
+            ScrollBar.vertical: ModernScrollBar {}
             verticalLayoutDirection: ListView.BottomToTop
             clip: true
             spacing: Theme.paddingSmall
             delegate: ItemDelegate {
                 id: delegate
                 padding: Theme.paddingTiny
-                width: listView.width - listView.ScrollIndicator.vertical.width
+                width: listView.width - listView.ScrollBar.vertical.width
                 height: Theme.avatarSize
                 property FileShare fileShare: model.FileShareObject
                 hoverEnabled: true

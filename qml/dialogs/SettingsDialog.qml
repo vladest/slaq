@@ -1,14 +1,17 @@
-import QtQuick 2.11
-import QtQuick.Controls 2.4
-import QtQuick.Layouts 1.3
-import Qt.labs.settings 1.0
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtCore
+import com.iskrembilen 1.0
+import "../components"
 
 LazyLoadDialog {
     sourceComponent: Dialog {
         id: settingsDialog
         x: Math.round((window.width - width) / 2)
-        y: Math.round(window.height / 6)
-        width: Math.round(Math.min(window.width, window.height) / 3 * 2)
+        y: Math.round(window.height / 10)
+        width: Math.round(Math.min(Math.max(window.width,footerLayout.width), window.height) / 3 * 2)
+        height: Math.min(720, Math.round(window.height * 0.8))
         modal: true
         focus: true
         title: qsTr("Settings")
@@ -17,18 +20,12 @@ LazyLoadDialog {
                                setsBox.currentIndex !== setsBox.setIndex ||
                                unloadCb.initialState != unloadCb.checked ||
                                loadLastCb.initialState != loadLastCb.checked ||
-                               imagesCacheCb.initialState != imagesCacheCb.checked
+                               imagesCacheCb.initialState != imagesCacheCb.checked ||
+                               themeCB.currentIndex !== themeCB.themeIndex
 
         footer: RowLayout {
-            Label {
-                text: "Restart required"
-                color: "#e41e25"
-                opacity: settingsDialog.restart ? 1.0 : 0.0
-                horizontalAlignment: Label.AlignHCenter
-                verticalAlignment: Label.AlignVCenter
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-            }
+            id: footerLayout
+
             DialogButtonBox {
                 Button {
                     text: qsTr("Clear settings and restart")
@@ -42,13 +39,28 @@ LazyLoadDialog {
                     text: qsTr("Ok")
                     DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
                 }
+
                 onReset: {
                     SlackClient.clearSettingsAndRestartApp(true);
                 }
 
                 onAccepted: {
-                    ImagesCache.setEmojiImagesSet(setsBox.displayText)
                     settings.style = styleBox.displayText
+                    settings.sync()
+                    SlackOAuth.clientId = oauthClientIdField.text
+                    SlackOAuth.clientSecret = oauthClientSecretField.text
+                    SlackOAuth.redirectMode = oauthRedirectModeBox.currentIndex === 1
+                        ? SlackOAuthManager.CustomUriScheme
+                        : SlackOAuthManager.LoopbackServer
+                    SlackOAuth.loopbackHost = oauthLoopbackHostField.text
+                    SlackOAuth.loopbackPort = parseInt(oauthLoopbackPortField.text) || 8484
+                    SlackOAuth.loopbackPath = oauthLoopbackPathField.text
+                    SlackOAuth.loopbackCertPath = oauthCertPathField.text
+                    SlackOAuth.loopbackKeyPath = oauthKeyPathField.text
+                    SlackOAuth.customSchemeUri = oauthCustomSchemeField.text
+                    SlackOAuth.usePkce = oauthPkceCb.checked
+                    SlackOAuth.userScopes = oauthScopesField.text
+                    SlackOAuth.saveSettings()
                     settingsDialog.close()
                     if (settingsDialog.restart) {
                         SlackClient.clearSettingsAndRestartApp(false);
@@ -56,38 +68,22 @@ LazyLoadDialog {
                 }
 
                 onRejected: {
-                    setsBox.currentIndex = setsBox.setIndex
                     settingsDialog.close()
                 }
             }
         }
 
-        ColumnLayout {
-            id: settingsColumn
-            spacing: 20
-            width: settingsDialog.contentWidth
+        Flickable {
+            anchors.fill: parent
+            contentWidth: width
+            contentHeight: settingsColumn.implicitHeight
+            clip: true
+            ScrollBar.vertical: ModernScrollBar {}
 
-            RowLayout {
-                spacing: 10
-                Layout.fillWidth: true
-
-                Label {
-                    text: qsTr("Emojis:")
-                }
-
-                ComboBox {
-                    id: setsBox
-                    property int setIndex: 0
-                    model: ImagesCache.getEmojiImagesSetsNames();
-                    Component.onCompleted: {
-                        setIndex = find(settings.emojisSet, Qt.MatchFixedString)
-                        if (setIndex !== -1)
-                            currentIndex = setIndex
-                    }
-                    Layout.fillWidth: true
-                }
-
-            }
+            ColumnLayout {
+                id: settingsColumn
+                spacing: 16
+                width: parent.width - 12
 
             RowLayout {
                 spacing: 10
@@ -117,10 +113,16 @@ LazyLoadDialog {
                 }
 
                 ComboBox {
+                    id: themeCB
+                    property int themeIndex: -1
                     model: [qsTr("Light"), qsTr("Dark"), qsTr("System Default")]
-                    currentIndex: settings.theme
-                    onCurrentIndexChanged: settings.theme = currentIndex
+                    onActivated: function(index) { settings.theme = index }
                     Layout.fillWidth: true
+                    Component.onCompleted: {
+                        themeIndex = settings.theme
+                        if (themeIndex !== -1)
+                            currentIndex = themeIndex
+                    }
                 }
             }
             GroupBox {
@@ -166,6 +168,139 @@ LazyLoadDialog {
                         Layout.fillWidth: true
                     }
                 }
+            }
+            GroupBox {
+                title: qsTr("Slack OAuth (QNetworkAuth)")
+                Layout.fillWidth: true
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 8
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Label { text: qsTr("Client ID:"); Layout.preferredWidth: 110 }
+                        TextField {
+                            id: oauthClientIdField
+                            Layout.fillWidth: true
+                            text: SlackOAuth.clientId
+                            placeholderText: qsTr("Slack App Client ID")
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Label { text: qsTr("Client Secret:"); Layout.preferredWidth: 110 }
+                        TextField {
+                            id: oauthClientSecretField
+                            Layout.fillWidth: true
+                            echoMode: TextInput.Password
+                            text: SlackOAuth.clientSecret
+                            placeholderText: qsTr("Optional with PKCE")
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Label { text: qsTr("Redirect Mode:"); Layout.preferredWidth: 110 }
+                        ComboBox {
+                            id: oauthRedirectModeBox
+                            Layout.fillWidth: true
+                            model: [
+                                qsTr("Local Loopback Server (HTTP/HTTPS)"),
+                                qsTr("Custom URI Scheme (PKCE)")
+                            ]
+                            currentIndex: SlackOAuth.redirectMode === SlackOAuthManager.CustomUriScheme ? 1 : 0
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: oauthRedirectModeBox.currentIndex === 0
+                        Label { text: qsTr("Loopback:"); Layout.preferredWidth: 110 }
+                        TextField {
+                            id: oauthLoopbackHostField
+                            Layout.fillWidth: true
+                            text: SlackOAuth.loopbackHost
+                            placeholderText: "localhost"
+                        }
+                        TextField {
+                            id: oauthLoopbackPortField
+                            Layout.preferredWidth: 75
+                            text: SlackOAuth.loopbackPort.toString()
+                            validator: IntValidator { bottom: 1024; top: 65535 }
+                        }
+                        TextField {
+                            id: oauthLoopbackPathField
+                            Layout.fillWidth: true
+                            text: SlackOAuth.loopbackPath
+                            placeholderText: "/oauth/callback"
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: oauthRedirectModeBox.currentIndex === 0
+                        Label { text: qsTr("TLS Cert/Key:"); Layout.preferredWidth: 110 }
+                        TextField {
+                            id: oauthCertPathField
+                            Layout.fillWidth: true
+                            text: SlackOAuth.loopbackCertPath
+                            placeholderText: qsTr("Optional PEM cert for HTTPS loopback")
+                        }
+                        TextField {
+                            id: oauthKeyPathField
+                            Layout.fillWidth: true
+                            text: SlackOAuth.loopbackKeyPath
+                            placeholderText: qsTr("Optional PEM key")
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: oauthRedirectModeBox.currentIndex === 1
+                        Label { text: qsTr("Custom URI:"); Layout.preferredWidth: 110 }
+                        TextField {
+                            id: oauthCustomSchemeField
+                            Layout.fillWidth: true
+                            text: SlackOAuth.customSchemeUri
+                            placeholderText: "slaq://oauth/callback"
+                        }
+                    }
+
+                    CheckBox {
+                        id: oauthPkceCb
+                        text: qsTr("Enable PKCE (S256)")
+                        checked: oauthRedirectModeBox.currentIndex === 1 ? true : SlackOAuth.usePkce
+                        enabled: oauthRedirectModeBox.currentIndex === 0
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Label { text: qsTr("User Scopes:"); Layout.preferredWidth: 110 }
+                        TextField {
+                            id: oauthScopesField
+                            Layout.fillWidth: true
+                            text: SlackOAuth.userScopes
+                        }
+                        Button {
+                            text: qsTr("Reset")
+                            onClicked: {
+                                SlackOAuth.resetDefaultScopes()
+                                oauthScopesField.text = SlackOAuth.userScopes
+                            }
+                        }
+                    }
+                }
+            }
+
+            Label {
+                text: "Restart required"
+                color: "#e41e25"
+                visible: settingsDialog.restart ? true : false
+                horizontalAlignment: Label.AlignHCenter
+                verticalAlignment: Label.AlignVCenter
+                Layout.fillHeight: true
+            }
             }
         }
     }

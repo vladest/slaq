@@ -72,35 +72,55 @@ void QQmlSortFilterProxyModel::setFilterRoleName(const QString& filterRoleName)
 
 QString QQmlSortFilterProxyModel::filterPattern() const
 {
-    return filterRegExp().pattern();
+    return m_filterPattern;
 }
 
 void QQmlSortFilterProxyModel::setFilterPattern(const QString& filterPattern)
 {
-    QRegExp regExp = filterRegExp();
-    if (regExp.pattern() == filterPattern)
+    if (m_filterPattern == filterPattern)
         return;
 
-    regExp.setPattern(filterPattern);
-    QSortFilterProxyModel::setFilterRegExp(regExp);
+    m_filterPattern = filterPattern;
+    updateFilterRegularExpression();
     Q_EMIT filterPatternChanged();
 }
 
 QQmlSortFilterProxyModel::PatternSyntax QQmlSortFilterProxyModel::filterPatternSyntax() const
 {
-    return static_cast<PatternSyntax>(filterRegExp().patternSyntax());
+    return m_filterPatternSyntax;
 }
 
 void QQmlSortFilterProxyModel::setFilterPatternSyntax(QQmlSortFilterProxyModel::PatternSyntax patternSyntax)
 {
-    QRegExp regExp = filterRegExp();
-    QRegExp::PatternSyntax patternSyntaxTmp = static_cast<QRegExp::PatternSyntax>(patternSyntax);
-    if (regExp.patternSyntax() == patternSyntaxTmp)
+    if (m_filterPatternSyntax == patternSyntax)
         return;
 
-    regExp.setPatternSyntax(patternSyntaxTmp);
-    QSortFilterProxyModel::setFilterRegExp(regExp);
+    m_filterPatternSyntax = patternSyntax;
+    updateFilterRegularExpression();
     Q_EMIT filterPatternSyntaxChanged();
+}
+
+void QQmlSortFilterProxyModel::updateFilterRegularExpression()
+{
+    QString effectivePattern = m_filterPattern;
+    switch (m_filterPatternSyntax) {
+    case Wildcard:
+    case WildcardUnix:
+        effectivePattern = QRegularExpression::wildcardToRegularExpression(m_filterPattern);
+        break;
+    case FixedString:
+        effectivePattern = QRegularExpression::escape(m_filterPattern);
+        break;
+    case RegExp:
+    case RegExp2:
+    case W3CXmlSchema11:
+        break;
+    }
+    QRegularExpression regExp(effectivePattern,
+                              filterCaseSensitivity() == Qt::CaseInsensitive
+                              ? QRegularExpression::CaseInsensitiveOption
+                              : QRegularExpression::NoPatternOption);
+    QSortFilterProxyModel::setFilterRegularExpression(regExp);
 }
 
 const QVariant& QQmlSortFilterProxyModel::filterValue() const

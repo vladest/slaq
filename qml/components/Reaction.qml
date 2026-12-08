@@ -1,66 +1,108 @@
-import QtQuick 2.11
-import QtQuick.Controls 2.4
+import QtQuick
+import QtQuick.Controls
 import SlaqQmlModels 1.0
 import ".."
 
-Button {
-    //TODO: check for Theme
+AbstractButton {
     id: control
 
-    property variant reaction
+    property var reaction
+    property string selfUserId: ""
 
+    readonly property bool isCustom: reaction != null && reaction.emojiInfo != null
+                                     && (reaction.emojiInfo.imagesExist & EmojiInfo.ImageSlackTeam) !== 0
+    readonly property bool reactedByMe: reaction != null && reaction.userIds != null
+                                        && selfUserId.length > 0
+                                        && reaction.userIds.indexOf(selfUserId) !== -1
+
+    implicitHeight: 26
+    implicitWidth: Math.max(42, pillRow.implicitWidth + 16)
+    padding: 0
     hoverEnabled: true
-    ToolTip.text: reaction.name + " " + reaction.emojiInfo.unified + "\n" + reaction.users.join(", ")
-    ToolTip.delay: 500
+
+    ToolTip.text: reaction != null
+                  ? (":" + reaction.name + ":"
+                     + (reaction.users && reaction.users.length > 0 ? ("\n" + reaction.users.join(", ")) : ""))
+                  : ""
+    ToolTip.delay: 400
     ToolTip.timeout: 5000
-    ToolTip.visible: hovered
-    text: reaction.emojiInfo.unified
-    width: (ImagesCache.isUnicode  && !(reaction.emojiInfo.imagesExist & EmojiInfo.ImageSlackTeam) ?
-                contentItem.contentWidth : Theme.headerSize - 4)
-           + Theme.paddingMedium*2
-           + countLabel.contentWidth
+    ToolTip.visible: hovered && ToolTip.text.length > 0
 
     onClicked: {
-        console.warn("reaction timestamps:", SlackTimestamp, Timestamp)
-        SlackClient.deleteReaction(teamId, channel.id, SlackTimestamp, reaction.name)
+        if (!reaction) {
+            return
+        }
+        if (reactedByMe) {
+            SlackClient.deleteReaction(teamId, channel.id, SlackTimestamp, reaction.name)
+        } else {
+            SlackClient.addReaction(teamId, channel.id, SlackTimestamp, reaction.name)
+        }
     }
 
     contentItem: Item {
-        Image {
+        Row {
+            id: pillRow
             anchors.centerIn: parent
-            sourceSize: Qt.size(Theme.headerSize - 4, Theme.headerSize - 4)
-            smooth: true
-            visible: !ImagesCache.isUnicode || (reaction.emojiInfo.imagesExist & EmojiInfo.ImageSlackTeam)
-            source: "image://emoji/" + reaction.name
-        }
+            spacing: 5
 
-        Label {
-            visible: ImagesCache.isUnicode && !(reaction.emojiInfo.imagesExist & EmojiInfo.ImageSlackTeam)
-            anchors.centerIn: parent
-            text: control.text
-            font.family: "Twitter Color Emoji"
-            font.pixelSize: Theme.headerSize - 6
-            renderType: Text.QtRendering
-            verticalAlignment: Text.AlignVCenter
-            horizontalAlignment: Text.AlignHCenter
+            Image {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 16
+                height: 16
+                sourceSize: Qt.size(16, 16)
+                smooth: true
+                cache: true
+                fillMode: Image.PreserveAspectFit
+                visible: control.isCustom
+                source: control.isCustom ? "image://emoji/" + reaction.name : ""
+            }
+
+            Label {
+                id: emojiLabel
+                anchors.verticalCenter: parent.verticalCenter
+                visible: !control.isCustom
+                text: (reaction != null && reaction.emojiInfo != null && reaction.emojiInfo.unified !== "")
+                      ? reaction.emojiInfo.unified
+                      : (reaction != null ? (":" + reaction.name + ":") : "")
+                font.family: (reaction != null && reaction.emojiInfo != null && reaction.emojiInfo.unified !== "")
+                             ? ImagesCache.emojiFontFamily : font.family
+                font.pixelSize: 16
+                renderType: Text.QtRendering
+                verticalAlignment: Text.AlignVCenter
+                horizontalAlignment: Text.AlignHCenter
+            }
+
+            Label {
+                id: countLabel
+                anchors.verticalCenter: parent.verticalCenter
+                font.pixelSize: 12
+                font.weight: control.reactedByMe ? Font.DemiBold : Font.Medium
+                color: control.reactedByMe ? "#1d9bd1" : control.palette.windowText
+                renderType: Text.QtRendering
+                text: reaction != null ? reaction.usersCount : 0
+            }
         }
     }
 
     background: Rectangle {
-        color: palette.base
-        implicitWidth: 100
-        implicitHeight: Theme.headerSize
-        opacity: enabled ? 1 : 0.3
-        border.color: "#bdbdbd"
+        radius: height / 2
+        color: control.reactedByMe
+               ? (control.hovered ? Qt.rgba(0.114, 0.608, 0.820, 0.28) : Qt.rgba(0.114, 0.608, 0.820, 0.18))
+               : (control.hovered
+                  ? Qt.rgba(control.palette.windowText.r, control.palette.windowText.g, control.palette.windowText.b, 0.14)
+                  : Qt.rgba(control.palette.windowText.r, control.palette.windowText.g, control.palette.windowText.b, 0.08))
         border.width: 1
-        radius: 3
-        Label {
-            id: countLabel
-            anchors.right: parent.right; anchors.rightMargin: Theme.paddingSmall
-            anchors.verticalCenter: parent.verticalCenter
-            font.pointSize: Theme.fontSizeSmall
-            renderType: Text.QtRendering
-            text: reaction.usersCount
-        }
+        border.color: control.reactedByMe
+                      ? "#1d9bd1"
+                      : (control.hovered
+                         ? Qt.rgba(control.palette.windowText.r, control.palette.windowText.g, control.palette.windowText.b, 0.22)
+                         : "transparent")
+
+        Behavior on color { ColorAnimation { duration: 100 } }
+        Behavior on border.color { ColorAnimation { duration: 100 } }
+    }
+
+    HoverHandler {
+        cursorShape: Qt.PointingHandCursor
     }
 }

@@ -1,8 +1,10 @@
-import QtQuick 2.11
-import QtQuick.Controls 2.4
-import QtQuick.Dialogs 1.3 as QQDialogs
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Dialogs as QQDialogs
+import QtCore
 import ".."
 import "../pages"
+import "../components"
 
 LazyLoadDialog {
     property string teamId
@@ -54,6 +56,7 @@ LazyLoadDialog {
             contentWidth: column.width
             contentHeight: column.height
             clip: true
+            ScrollBar.vertical: ModernScrollBar {}
             Column {
                 id: column
                 width: page.width
@@ -102,19 +105,23 @@ LazyLoadDialog {
         QQDialogs.FileDialog {
             id: fileDialog
             title: "Please choose an image file"
-            folder: shortcuts.home
-            visible: false
+            currentFolder: StandardPaths.writableLocation(StandardPaths.HomeLocation)
             onAccepted: {
-                page.selectedFile = fileUrl
+                page.selectedFile = fileDialog.selectedFile
             }
             onRejected: {
-                page.selectedFile = fileUrl
+                page.selectedFile = ""
             }
         }
 
-        Component.onCompleted: {
-            SlackClient.onPostFileFail.connect(handleFilePostFail)
-            SlackClient.onPostFileSuccess.connect(handleFilePostSuccess)
+        Connections {
+            target: SlackClient
+            function onPostFileFail(teamId) {
+                handleFilePostFail()
+            }
+            function onPostFileSuccess(teamId) {
+                handleFilePostSuccess()
+            }
         }
 
         Component.onDestruction: {

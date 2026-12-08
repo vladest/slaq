@@ -1,5 +1,6 @@
 #include "ChatsModel.h"
 
+#include <algorithm>
 #include <QDebug>
 #include <QJsonObject>
 #include <QJsonDocument>
@@ -12,18 +13,32 @@ ChatsModel::ChatsModel(const QString &selfId, QObject *parent, UsersModel *netwo
     connect(m_networkUsers, &UsersModel::dataChanged, this, &ChatsModel::onUsersDataChanged);
 }
 
+ChatsModel::~ChatsModel()
+{
+    qDeleteAll(m_chats);
+    m_chats.clear();
+    m_chatIds.clear();
+    m_rowById.clear();
+}
+
+void ChatsModel::rebuildRowIndex()
+{
+    m_rowById.clear();
+    m_rowById.reserve(m_chatIds.size());
+    for (int i = 0; i < m_chatIds.size(); ++i) {
+        m_rowById.insert(m_chatIds.at(i), i);
+    }
+}
+
 QString ChatsModel::getSectionName(Chat* chat) const {
     switch (chat->type) {
     case Channel:
+    case Group:
         return tr("Channels");
 
-    case Group:
+    case Conversation:
     case MultiUserConversation:
         return tr("Chats");
-
-    case Conversation:
-        return tr("Direct messages");
-
     }
     return tr("Other");
 }
@@ -54,22 +69,26 @@ void ChatsModel::onUsersDataChanged(const QModelIndex &topLeft, const QModelInde
     QObject * obj = qvariant_cast<QObject *>(m_networkUsers->data(topLeft, UsersModel::UserObject));
     // from QObject* to myClass*
     SlackUser* user = qobject_cast<SlackUser *>(obj);
-    if (user != nullptr) {
-        //qDebug() << "updated user" << user->userId() << user->username();
-        for (Chat *chat : m_chats.values()) {
-            if (chat->type == Conversation || chat->type == MultiUserConversation) {
-                if (chat->user == user->userId()) {
-                    chat->name = user->fullName();
-                    if (chat->name.startsWith("mpdm")) {
-                        chat->setReadableName(m_selfId);
+        if (user != nullptr) {
+            bool anyUpdated = false;
+            for (Chat *chat : m_chats.values()) {
+                if (chat->type == Conversation || chat->type == MultiUserConversation) {
+                    if (chat->user == user->userId()) {
+                        chat->name = user->fullName();
+                        if (chat->name.startsWith("mpdm")) {
+                            chat->setReadableName(m_selfId);
+                        }
+                        int row = m_chatIds.indexOf(chat->id);
+                        QModelIndex index = QAbstractListModel::index(row, 0,  QModelIndex());
+                        emit dataChanged(index, index);
+                        anyUpdated = true;
                     }
-                    int row = m_chatIds.indexOf(chat->id);
-                    QModelIndex index = QAbstractListModel::index(row, 0,  QModelIndex());
-                    emit dataChanged(index, index);
                 }
             }
-        }
-    } else {
+            if (anyUpdated) {
+                sortChats();
+            }
+        } else {
         qWarning() << "updating user not found";
     }
 }
@@ -142,6 +161,8 @@ QVariant ChatsModel::data(const QModelIndex &index, int role) const
         return QVariant::fromValue(chat->messagesModel.data());
     case Section:
         return getSectionName(chat);
+    case LastUpdated:
+        return chat->lastUpdated;
     default:
         qWarning() << "Invalid role" << role;
         break;
@@ -167,6 +188,7 @@ QHash<int, QByteArray> ChatsModel::roleNames() const
     names[Presence] = "Presence";
     names[PresenceIcon] = "PresenceIcon";
     names[Section] = "Section";
+    names[LastUpdated] = "LastUpdated";
     return names;
 
 }
@@ -190,21 +212,27 @@ QString ChatsModel::addChat(Chat* chat)
         beginInsertRows(QModelIndex(), m_chats.count(), m_chats.count());
         doAddChat(chat);
         endInsertRows();
+        sortChats();
     }
     return chat->id;
 }
 
 void ChatsModel::removeChat(const QString &channelId)
 {
-    int row = m_chatIds.indexOf(channelId);
+    int row = m_rowById.value(channelId, -1);
     if (row < 0) {
         qWarning() << "Channel ID not found" << channelId;
         return;
     }
+    Chat *removed = m_chats.value(channelId, nullptr);
     beginRemoveRows(QModelIndex(), row, row);
     m_chats.remove(channelId);
     m_chatIds.removeAt(row);
+    rebuildRowIndex();
     endRemoveRows();
+    if (removed != nullptr) {
+        removed->deleteLater();
+    }
 }
 
 QString ChatsModel::doAddChat(Chat *chat)
@@ -238,6 +266,7 @@ QString ChatsModel::doAddChat(Chat *chat)
     if (m_chats.contains(chat->id)) {
         m_chats.value(chat->id)->deleteLater();
     } else {
+        m_rowById.insert(chat->id, m_chatIds.size());
         m_chatIds.append(chat->id);
     }
     m_chats.insert(chat->id, chat);
@@ -249,8 +278,10 @@ void ChatsModel::addChats(const QList<Chat*>& chats, bool last)
     qDebug() << __PRETTY_FUNCTION__ << chats.count() << last;
     QList<Chat*> _chats;
     for (Chat *chat : chats) {
-        if (!m_chatIds.contains(chat->id)) {
+        if (!m_chats.contains(chat->id)) {
             _chats.append(chat);
+        } else if (m_chats.value(chat->id) != chat) {
+            chat->deleteLater();
         }
     }
     if (_chats.isEmpty()) {
@@ -263,6 +294,7 @@ void ChatsModel::addChats(const QList<Chat*>& chats, bool last)
         doAddChat(chat);
     }
     endInsertRows();
+    sortChats();
 }
 
 void ChatsModel::addMembers(const QString &channelId, const QStringList &members)
@@ -283,7 +315,7 @@ void ChatsModel::addMembers(const QString &channelId, const QStringList &members
     if (_chat->type == Conversation || _chat->name.startsWith("mpdm")) {
         _chat->setReadableName(m_selfId);
     }
-    chatChanged(_chat);
+    chatChanged(_chat, true);
 }
 
 bool ChatsModel::hasChannel(const QString &id)
@@ -308,15 +340,16 @@ UsersModel *ChatsModel::members(const QString &id)
 }
 
 Chat* ChatsModel::chat(const QString &id) {
-    Q_ASSERT_X(!id.isEmpty(), "ChatsModel::chat", "requested id is empty");
-    return m_chats.value(id);
+    if (id.isEmpty())
+        return nullptr;
+    return m_chats.value(id, nullptr);
 }
 
 Chat* ChatsModel::chat(int row)
 {
-    Q_ASSERT_X(m_chats.size() == m_chatIds.size(), "ChatsModel::chat", "m_chats.size() and m_chatIds.size() should be equal");
-    //TODO: check why chats size != chat ids size
-    return m_chats.value(m_chatIds.at(row));
+    if (row < 0 || row >= m_chatIds.size())
+        return nullptr;
+    return m_chats.value(m_chatIds.at(row), nullptr);
 }
 
 Chat *ChatsModel::generalChat()
@@ -329,12 +362,15 @@ Chat *ChatsModel::generalChat()
     return nullptr;
 }
 
-void ChatsModel::chatChanged(Chat *chat)
+void ChatsModel::chatChanged(Chat *chat, bool resort)
 {
     if (chat == nullptr || chat->id.isEmpty()) {
         return;
     }
-    int row = m_chatIds.indexOf(chat->id);
+    int row = m_rowById.value(chat->id, -1);
+    if (row < 0) {
+        return;
+    }
     //check if new chat instance to replace then delete old one
     if (m_chats.value(chat->id) != chat) {
         m_chats.value(chat->id)->deleteLater();
@@ -343,23 +379,114 @@ void ChatsModel::chatChanged(Chat *chat)
     Q_ASSERT_X(m_chats.size() == m_chatIds.size(), "ChatsModel::chatChanged", "m_chats.size() and m_chatIds.size() should be equal");
     QModelIndex index = QAbstractListModel::index(row, 0,  QModelIndex());
     emit dataChanged(index, index);
+    if (resort) {
+        sortChats();
+    }
+}
+
+void ChatsModel::sortChats()
+{
+    if (m_chatIds.size() <= 1) {
+        return;
+    }
+
+    QStringList sortedIds = m_chatIds;
+    std::stable_sort(sortedIds.begin(), sortedIds.end(), [this](const QString &lhsId, const QString &rhsId) {
+        const Chat *lhs = m_chats.value(lhsId, nullptr);
+        const Chat *rhs = m_chats.value(rhsId, nullptr);
+        if (lhs == rhs) {
+            return false;
+        }
+        if (lhs == nullptr) {
+            return false;
+        }
+        if (rhs == nullptr) {
+            return true;
+        }
+
+        const bool lhsIsChannel = (lhs->type == ChatsModel::Channel || lhs->type == ChatsModel::Group);
+        const bool rhsIsChannel = (rhs->type == ChatsModel::Channel || rhs->type == ChatsModel::Group);
+        if (lhsIsChannel != rhsIsChannel) {
+            return lhsIsChannel;
+        }
+
+        const QString lhsName = lhs->readableName.isEmpty() ? lhs->name : lhs->readableName;
+        const QString rhsName = rhs->readableName.isEmpty() ? rhs->name : rhs->readableName;
+
+        if (lhsIsChannel) {
+            return lhsName.compare(rhsName, Qt::CaseInsensitive) < 0;
+        }
+
+        if (lhs->lastUpdated != rhs->lastUpdated) {
+            return lhs->lastUpdated > rhs->lastUpdated;
+        }
+        return lhsName.compare(rhsName, Qt::CaseInsensitive) < 0;
+    });
+
+    if (sortedIds == m_chatIds) {
+        return;
+    }
+
+    emit layoutAboutToBeChanged();
+    const QModelIndexList oldPersistent = persistentIndexList();
+    QHash<QString, int> newRowById;
+    newRowById.reserve(sortedIds.size());
+    for (int i = 0; i < sortedIds.size(); ++i) {
+        newRowById.insert(sortedIds.at(i), i);
+    }
+
+    QModelIndexList newPersistent;
+    newPersistent.reserve(oldPersistent.size());
+    for (const QModelIndex &oldIdx : oldPersistent) {
+        if (oldIdx.isValid() && oldIdx.row() >= 0 && oldIdx.row() < m_chatIds.size()) {
+            const int newRow = newRowById.value(m_chatIds.at(oldIdx.row()), -1);
+            newPersistent.append(newRow >= 0 ? createIndex(newRow, oldIdx.column()) : QModelIndex());
+        } else {
+            newPersistent.append(QModelIndex());
+        }
+    }
+
+    m_chatIds = std::move(sortedIds);
+    m_rowById = std::move(newRowById);
+    changePersistentIndexList(oldPersistent, newPersistent);
+    emit layoutChanged();
+}
+
+void ChatsModel::touchChat(const QString &channelId, quint64 ts)
+{
+    if (channelId.isEmpty() || ts == 0) {
+        return;
+    }
+    Chat *c = chat(channelId);
+    if (c == nullptr) {
+        return;
+    }
+    if (ts > c->lastUpdated) {
+        c->lastUpdated = ts;
+        const int row = m_rowById.value(channelId, -1);
+        if (row >= 0) {
+            const QModelIndex idx = QAbstractListModel::index(row, 0, QModelIndex());
+            emit dataChanged(idx, idx, {LastUpdated});
+        }
+        sortChats();
+    }
 }
 
 void ChatsModel::setPresence(const QStringList &users, const QString &presence,
                              const QDateTime &snoozeEnds, bool force)
 {
+    const QSet<QString> userSet(users.begin(), users.end());
     SlackUser::Presence _presence = (presence == "away" ? SlackUser::Away : (presence == "dnd_on" ? SlackUser::Dnd : SlackUser::Active));
-    for (Chat* chat : m_chats.values()) {
+    for (Chat* chat : m_chats) {
         if (chat->type == ChatsModel::Conversation && chat->membersModel != nullptr
                 && !chat->membersModel->users().isEmpty()) {
             QPointer<SlackUser> _user = chat->membersModel->users().first();
-            if (!_user.isNull() && (users.contains(_user->userId()) || users.contains(_user->botId()))) {
+            if (!_user.isNull() && (userSet.contains(_user->userId()) || userSet.contains(_user->botId()))) {
                 if (snoozeEnds.isValid()) {
                     _user->setSnoozeEnds(snoozeEnds);
                 }
-                //qDebug() << __PRETTY_FUNCTION__ << users << presence << force;
                 _user->setPresence(_presence, force);
-                chatChanged(chat);
+                chatChanged(chat, false);
             }
         }
     }
@@ -423,26 +550,38 @@ Chat::Chat(const QJsonObject &data, const ChatsModel::ChatType type_, QObject *p
 
 void Chat::setReadableName(const QString& selfId) {
     QStringList _users;
-    for (QPointer<SlackUser> user : membersModel->users()) {
-        if (user->userId() != selfId) {
-            if (!user->fullName().isEmpty()) {
-                _users << user->fullName();
-            } else if (!user->username().isEmpty()) {
-                _users << user->username();
-            } else {
-                _users << user->userId();
+    if (membersModel != nullptr) {
+        for (QPointer<SlackUser> user : membersModel->users()) {
+            if (user->userId() != selfId) {
+                if (!user->fullName().isEmpty()) {
+                    _users << user->fullName();
+                } else if (!user->username().isEmpty()) {
+                    _users << user->username();
+                } else {
+                    _users << user->userId();
+                }
             }
         }
     }
-    readableName = _users.join(", ");
+    if (_users.isEmpty() && name.startsWith(QLatin1String("mpdm-"))) {
+        QString stripped = name.mid(5);
+        const qsizetype lastDash = stripped.lastIndexOf(QLatin1Char('-'));
+        if (lastDash > 0) {
+            stripped = stripped.left(lastDash);
+        }
+        _users = stripped.split(QLatin1String("--"), Qt::SkipEmptyParts);
+    }
+    readableName = _users.join(QStringLiteral(", "));
 }
 
 void Chat::setLastReadData(const QString& lastread) {
     if (!lastread.isEmpty() && lastread != "0000000000.000000") {
         setLastReadTs(lastread);
         setLastRead(slackTsToInternalTs(m_lastReadTs));
+        if (m_lastRead > lastUpdated) {
+            lastUpdated = m_lastRead;
+        }
     }
-
 }
 void Chat::setData(const QJsonObject &data, const ChatsModel::ChatType type_)
 {
@@ -486,7 +625,39 @@ void Chat::setData(const QJsonObject &data, const ChatsModel::ChatType type_)
 
 //    if (type == ChatsModel::Channel)
 //        qDebug() << __PRETTY_FUNCTION__ << "last read" << lastReadTs << lastRead;
-    creationDate = slackTsToInternalTs(data.value(QStringLiteral("created")).toString());
+    const QJsonValue createdVal = data.value(QStringLiteral("created"));
+    if (createdVal.isDouble()) {
+        const quint64 createdSecs = static_cast<quint64>(createdVal.toDouble(0.0));
+        creationDate = (createdSecs << 32);
+    } else if (createdVal.isString()) {
+        creationDate = slackTsToInternalTs(createdVal.toString());
+    }
+    if (creationDate > lastUpdated) {
+        lastUpdated = creationDate;
+    }
+
+    const QJsonValue updatedVal = data.value(QStringLiteral("updated"));
+    if (updatedVal.isDouble() || updatedVal.isString()) {
+        const quint64 rawUpd = updatedVal.isDouble()
+                                   ? static_cast<quint64>(updatedVal.toDouble(0.0))
+                                   : updatedVal.toString().toULongLong();
+        if (rawUpd > 0) {
+            const quint64 updSecs = rawUpd > 100000000000ULL ? (rawUpd / 1000ULL) : rawUpd;
+            const quint64 updUsecs = rawUpd > 100000000000ULL ? ((rawUpd % 1000ULL) * 1000ULL) : 0ULL;
+            const quint64 updTs = (updSecs << 32) | updUsecs;
+            if (updTs > lastUpdated) {
+                lastUpdated = updTs;
+            }
+        }
+    }
+
+    const QString latestTsStr = data.value(QStringLiteral("latest")).toObject().value(QStringLiteral("ts")).toString();
+    if (!latestTsStr.isEmpty()) {
+        const quint64 latestTs = slackTsToInternalTs(latestTsStr);
+        if (latestTs > lastUpdated) {
+            lastUpdated = latestTs;
+        }
+    }
     unreadCountDisplay = data.value(QStringLiteral("unread_count_display")).toInt();
     unreadCount = data.value(QStringLiteral("unread_count")).toInt();
     if (unreadCount > 0 || unreadCountDisplay > 0) {

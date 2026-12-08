@@ -1,13 +1,18 @@
-import QtQuick 2.8
-import QtQuick.Controls 2.3
+import QtQuick
+import QtQuick.Controls
 
 ToolButton {
     id: emojiButton
+    property int iconPixelSize: 0
     contentItem: Label {
         text: emojiButton.text
-        font.family: "Twitter Color Emoji"
+        font.family: ImagesCache.emojiFontFamily
         font.bold: emojiButton.font.bold
-        font.pixelSize: emojiButton.font.pixelSize
+        font.pixelSize: emojiButton.iconPixelSize > 0
+                        ? emojiButton.iconPixelSize
+                        : (emojiButton.font.pixelSize > 0
+                           ? emojiButton.font.pixelSize
+                           : Math.max(18, Math.round(Math.min(emojiButton.availableWidth, emojiButton.availableHeight) * 0.62)))
         renderType: Text.QtRendering
         verticalAlignment: Text.AlignVCenter
         horizontalAlignment: Text.AlignHCenter

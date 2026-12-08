@@ -1,6 +1,6 @@
-import QtQuick 2.8
+import QtQuick
 import ".."
-import QtQuick.Controls 2.3
+import QtQuick.Controls
 
 Label {
     property string value: ""

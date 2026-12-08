@@ -13,9 +13,8 @@ QList<int> SearchMessagesModel::searchPagesRetrieved() const
 void SearchMessagesModel::addSearchMessages(const QJsonArray &messages, int page)
 {
     qDebug() << "Adding" << messages.count() << "search messages";
-    QMutexLocker locker(&m_modelMutex);
-    beginInsertRows(QModelIndex(), m_messages.count(), m_messages.count() + messages.count() - 1);
-    int _index = page * 100 - 1;
+    QList<Message*> parsed;
+    parsed.reserve(messages.count());
 
     for (const QJsonValue &messageData : messages) {
         const QJsonObject messageObject = messageData.toObject();
@@ -23,17 +22,26 @@ void SearchMessagesModel::addSearchMessages(const QJsonArray &messages, int page
             continue; //TODO: not yet supported
         }
         Message* message = new Message;
-        //qDebug() << "message obj" << messageObject;
         message->setData(messageObject);
         if (message->user_id.isEmpty()) {
             qWarning() << "user id is empty" << messageObject;
         }
-        message->user = m_usersModel->user(message->user_id);
-        m_messages.append(message);
-        _index--;
+        if (m_usersModel) {
+            message->user = m_usersModel->user(message->user_id);
+        }
+        parsed.append(message);
     }
 
-    endInsertRows();
+    if (!parsed.isEmpty()) {
+        const int first = m_messages.count();
+        const int last = first + parsed.count() - 1;
+        beginInsertRows(QModelIndex(), first, last);
+        {
+            QMutexLocker locker(&m_modelMutex);
+            m_messages.append(parsed);
+        }
+        endInsertRows();
+    }
     m_lastPageFetched = page;
 }
 

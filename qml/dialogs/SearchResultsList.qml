@@ -1,8 +1,9 @@
-import QtQuick 2.11
-import QtQuick.Controls 2.4
-import QtQuick.Layouts 1.3
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
 import ".."
 import "../pages"
+import "../components"
 
 Drawer {
     id: searchResultsDialog
@@ -19,7 +20,7 @@ Drawer {
 
     Connections {
         target: SlackClient
-        onSearchResultsReady: {
+        function onSearchResultsReady(query, page, pages) {
             if (listView.model == null) {
                 listView.model = SlackClient.getSearchMessages(teamsSwipe.currentItem.item.teamId)
             }
@@ -29,7 +30,7 @@ Drawer {
             searchResultsDialog.open()
             busy.visible = false
         }
-        onSearchStarted: {
+        function onSearchStarted() {
             busy.visible = true
         }
     }
@@ -49,12 +50,12 @@ Drawer {
             id: listView
             Layout.fillWidth: true
             Layout.fillHeight: true
-            ScrollIndicator.vertical: ScrollIndicator { }
+            ScrollBar.vertical: ModernScrollBar {}
             verticalLayoutDirection: ListView.BottomToTop
             clip: true
             spacing: Theme.paddingMedium
             delegate: MessageListItem {
-                width: listView.width - listView.ScrollIndicator.vertical.width
+                width: listView.width - listView.ScrollBar.vertical.width
                 isSearchResult: true
             }
 

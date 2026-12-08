@@ -1,11 +1,12 @@
-import QtQuick 2.11
-import QtQuick.Controls 2.12
-import QtQuick.Layouts 1.12
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
 import com.iskrembilen 1.0
 import SlackComponents 1.0
 
 import ".."
 import "../dialogs"
+import "../components"
 
 Page {
     id: channelRoot
@@ -17,6 +18,10 @@ Page {
 
     property var usersTyping: []
     onChannelChanged: {
+        usersTyping = []
+        if (nickPopup.opened) {
+            nickPopup.close()
+        }
         if (channel != null) {
             title = (channel.type === ChatsModel.Conversation ||
                      channel.type === ChatsModel.MultiUserConversation ||
@@ -47,7 +52,7 @@ Page {
 
     Connections {
         target: SlackClient
-        onUserTyping: {
+        function onUserTyping(teamId, channelId, userName) {
             if (channelRoot.channel == null) {
                 return
             }
@@ -85,7 +90,7 @@ Page {
             chat: channelsList.channelModel
             text: channelRoot.channel != null ? channelRoot.channel.topic : ""
             wrapMode: Text.Wrap
-            onLinkHovered:  {
+            onLinkHovered: function(link, x, y) {
                 if (link !== "") {
                     msgToolTip.text = link
                     var coord = mapToItem(teamsSwipe, x, 0)
@@ -96,14 +101,14 @@ Page {
                     msgToolTip.close()
                 }
             }
-            onLinkActivated: {
+            onLinkActivated: function(link) {
                 if (link.indexOf("slaq://") === 0) {
                     if (link.indexOf("slaq://channel") === 0) {
                         var id = link.replace("slaq://channel/", "")
                         SlackClient.joinChannel(teamRoot.teamId, id)
                     }
                 } else {
-                    Qt.openUrlExternally(link)
+                    SlackClient.openExternalUrl(link)
                 }
             }
         }
@@ -139,7 +144,7 @@ Page {
             anchors.margins: 5
             model: input.nickSuggestions
             clip: true
-            ScrollBar.vertical: ScrollBar {}
+            ScrollBar.vertical: ModernScrollBar {}
 
             delegate: Label {
                 text: modelData

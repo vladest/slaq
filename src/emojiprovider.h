@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <qqmlengine.h>
 #include <qquickimageprovider.h>
 #include <QDebug>
@@ -11,19 +12,24 @@
 class AsyncImageResponse : public QQuickImageResponse, public QRunnable
 {
 public:
-    AsyncImageResponse(const QString &id, const QSize &requestedSize);
+    AsyncImageResponse(const QString &id, const QSize &requestedSize, QThreadPool *pool);
 
-    QQuickTextureFactory *textureFactory() const;
+    QQuickTextureFactory *textureFactory() const override;
 
-    void run();
+    void run() override;
 
 public slots:
     void onImageLoaded(const QString& id);
 private:
+    void complete();
+
     QString m_id;
     QSize m_requestedSize;
     QImage m_image;
     QPointer<ImagesCache> m_imageCache;
+    QThreadPool *m_pool { nullptr };
+    std::atomic<bool> m_fromHttpCallback { false };
+    std::atomic<bool> m_finished { false };
 };
 
 class EmojiProvider : public QQuickAsyncImageProvider

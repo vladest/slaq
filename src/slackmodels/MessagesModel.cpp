@@ -10,13 +10,28 @@
 #include "MessagesModel.h"
 #include "messageformatter.h"
 #include "imagescache.h"
+#include "slacksecurity.h"
 #include "debugblock.h"
+
+static const QRegularExpression &newUserPattern() {
+    static const QRegularExpression re(QStringLiteral("<@([A-Z0-9]+)\\|([^>]+)>"));
+    return re;
+}
+
+static const QRegularExpression &existingUserPattern() {
+    static const QRegularExpression re(QStringLiteral("<@([A-Z0-9]+)>"));
+    return re;
+}
 
 MessageListModel::MessageListModel(QObject *parent, UsersModel *usersModel, const QString &channelId, bool isThreadModel) : QAbstractListModel(parent),
     m_usersModel(usersModel), m_channelId(channelId), m_isThreadModel(isThreadModel) {
-    m_newUserPattern = QRegularExpression(QStringLiteral("<@([A-Z0-9]+)\\|([^>]+)>"));
-    m_existingUserPattern = QRegularExpression(QStringLiteral("<@([A-Z0-9]+)>"));
     connect(m_usersModel, &UsersModel::dataChanged, this, &MessageListModel::usersModelChanged);
+}
+
+MessageListModel::~MessageListModel()
+{
+    qDeleteAll(m_messages);
+    m_messages.clear();
 }
 
 int MessageListModel::rowCount(const QModelIndex &parent) const
@@ -50,16 +65,18 @@ QVariant MessageListModel::data(const QModelIndex &index, int role) const
     case OriginalText:
         return message->originalText;
     case User:
-        if (message->user.isNull()) {
+        if (message->user.isNull() && m_usersModel != nullptr) {
+            locker.unlock();
             message->user = m_usersModel->user(message->user_id);
-        }
-        if (message->user.isNull()) {
-            qWarning() << "no user for id:" << message->user_id;
-            m_usersModel->createAndRequestInfo(message->user_id);
+            if (message->user.isNull() && !message->user_id.isEmpty()) {
+                m_usersModel->createAndRequestInfo(message->user_id);
+            }
         }
         return QVariant::fromValue(message->user.data());
     case Time:
         return internalTsToDateTime(message->time);
+    case DateString:
+        return internalTsToDateTime(message->time).date().toString(QStringLiteral("MMM dd, yyyy"));
     case Timestamp:
         return message->time;
     case SlackTimestamp:
@@ -84,8 +101,17 @@ QVariant MessageListModel::data(const QModelIndex &index, int role) const
         return message->isSameUser;
     case TimeDiff:
         return message->timeDiffMs;
-    case ThreadReplies:
+    case ThreadReplies: {
+        for (QObject *rplyObj : message->replies) {
+            ReplyField *rply = static_cast<ReplyField*>(rplyObj);
+            if (rply->m_user.isNull() && !rply->m_userId.isEmpty() && m_usersModel != nullptr) {
+                rply->m_user = m_usersModel->user(rply->m_userId);
+            }
+        }
         return QVariant::fromValue(message->replies);
+    }
+    case ThreadReplyCount:
+        return qMax(message->replyCount, static_cast<int>(message->replies.count()));
     case ThreadRepliesModel:
         return QVariant::fromValue(message->messageThread.data());
     case ThreadIsParentMessage:
@@ -99,26 +125,25 @@ QVariant MessageListModel::data(const QModelIndex &index, int role) const
 }
 
 void MessageListModel::updateReactionUsers(Message* message) {
-    foreach(QObject* r, message->reactions) {
+    for (int i = message->reactions.size() - 1; i >= 0; --i) {
+        QObject *r = message->reactions.at(i);
         Reaction* reaction = static_cast<Reaction*>(r);
-        if (reaction->usersCount() > 0) {
-            reaction->m_users.clear();
-        }
-        foreach (const QString& userId, reaction->m_userIds) {
-            ::SlackUser* user_ = m_usersModel->user(userId);
+        reaction->m_users.clear();
+        for (const QString& userId : reaction->m_userIds) {
+            ::SlackUser* user_ = m_usersModel ? m_usersModel->user(userId) : nullptr;
             if (user_ != nullptr) {
-                reaction->appendUser(m_usersModel->user(userId)->username());
+                reaction->m_users.append(user_->username());
             } else {
-                qWarning() << "Cant find user" << userId << "while adding reaction";
+                reaction->m_users.append(userId);
             }
         }
-        //qDebug() << "reaction users" << reaction->m_users << "for" << reaction->m_userIds;
-        if (reaction->usersCount() <= 0) {
-            message->reactions.removeOne(r);
+        if (reaction->m_userIds.isEmpty()) {
+            message->reactions.removeAt(i);
             reaction->deleteLater();
+        } else {
+            emit reaction->usersChanged();
         }
     }
-
 }
 
 bool MessageListModel::historyLoaded() const
@@ -156,7 +181,9 @@ MessageListModel *MessageListModel::createThread(Message *parentMessage)
                 emit dataChanged(modelIndex, modelIndex, roleNames().keys().toVector());
             }
         }
-        if (parentMessage->replies.count() > parentMessage->messageThread->rowCount(QModelIndex()) - 1) {
+        const int expectedReplies = qMax(parentMessage->replyCount, static_cast<int>(parentMessage->replies.count()));
+        if (expectedReplies > parentMessage->messageThread->rowCount(QModelIndex()) - 1
+            || parentMessage->messageThread->rowCount(QModelIndex()) == 0) {
             qDebug() << "requesting data for thread" << parentMessage->thread_ts;
             emit fetchMoreMessages(m_channelId, "", "", parentMessage->thread_ts);
         }
@@ -168,21 +195,16 @@ MessageListModel *MessageListModel::createThread(Message *parentMessage)
 Message *MessageListModel::messageAt(int row)
 {
     QMutexLocker locker(&m_modelMutex);
+    if (row < 0 || row >= m_messages.count()) {
+        return nullptr;
+    }
     return m_messages.at(row);
 }
 
 quint64 MessageListModel::lastMessage() const
 {
-
-    // debugging
-    if (!m_modelMutex.tryLock(100)) {
-        qWarning() << "message model mutex was locked too long!" << QThread::currentThread();
-    }
-    m_modelMutex.unlock();
-    // end debugging
     QMutexLocker locker(&m_modelMutex);
-    if (m_messages.count() <= 0) {
-        qDebug() << "Last message not found";
+    if (m_messages.isEmpty()) {
         return 0;
     }
     quint64 _lastMsgTs = m_messages.at(0)->time;
@@ -191,8 +213,6 @@ quint64 MessageListModel::lastMessage() const
         if (::compareSlackTs(message->time, _lastMsgTs) > 0) {
             _lastMsgTs = message->time;
         }
-        // 1st message in the message thread is parent message
-        // so to avoid recursive search - check if the message thread its not current thread
         if (!message->messageThread.isNull() && message->messageThread.data() != this) {
             locker.unlock();
             quint64 _lastMsgTsThread = message->messageThread->lastMessage();
@@ -202,96 +222,83 @@ quint64 MessageListModel::lastMessage() const
             locker.relock();
         }
     }
-    //qDebug() << "Found last message at:" << _lastMsgTs;
     return _lastMsgTs;
 }
 
 Message *MessageListModel::message(const QString &ts)
 {
-    qDebug() << "searching for" << ts << "at" << this;
-    // debugging
-    if (!m_modelMutex.tryLock(100)) {
-        qWarning() << "message model mutex was locked too long!" << QThread::currentThread();
-    }
-    m_modelMutex.unlock();
-    // end debugging
     QMutexLocker locker(&m_modelMutex);
     for (int i = 0; i < m_messages.count(); i++) {
         Message* message = m_messages.at(i);
         if (message->ts == ts) {
-            qDebug() << "found message";
             return message;
         }
-        // 1st message in the message thread is parent message
-        // so to avoid recursive search - check if the message thread its not current thread
         if (!message->messageThread.isNull() && message->messageThread.data() != this) {
-            qDebug() << "search in subthread";
             locker.unlock();
             Message* threadedMsg = message->messageThread->message(ts);
             if (threadedMsg != nullptr) {
-                qDebug() << "found message in subthread";
                 return threadedMsg;
             }
             locker.relock();
         }
     }
-    qDebug() << "nothing found";
     return nullptr;
 }
 
 Message *MessageListModel::message(quint64 ts)
 {
-    qDebug() << "searching for" << ts << "at" << this;
-    // debugging
-    if (!m_modelMutex.tryLock(100)) {
-        qWarning() << "message model mutex was locked too long!" << QThread::currentThread();
-    }
-    m_modelMutex.unlock();
-    // end debugging
     QMutexLocker locker(&m_modelMutex);
     for (int i = 0; i < m_messages.count(); i++) {
         Message* message = m_messages.at(i);
         if (message->time == ts) {
-            qDebug() << "found message";
             return message;
         }
-        // 1st message in the message thread is parent message
-        // so to avoid recursive search - check if the message thread its not current thread
         if (!message->messageThread.isNull() && message->messageThread.data() != this) {
-            qDebug() << "search in subthread";
             locker.unlock();
             Message* threadedMsg = message->messageThread->message(ts);
             if (threadedMsg != nullptr) {
-                qDebug() << "found message in subthread";
                 return threadedMsg;
             }
             locker.relock();
         }
     }
-    qDebug() << "nothing found";
     return nullptr;
 }
 
 bool MessageListModel::deleteMessage(quint64 ts)
 {
-    QMutexLocker locker(&m_modelMutex);
-    for (int i = 0; i < m_messages.count(); i++) {
-        Message* message = m_messages.at(i);
-        if (message->time == ts) {
-            beginRemoveRows(QModelIndex(), i, i);
-            m_messages.removeAt(i);
-            endRemoveRows();
-            delete message;
-            return true;
-        } else {
-            //also check replies
-            if (message->messageThread != nullptr) {
-                locker.unlock();
-                if (message->messageThread->deleteMessage(ts) == true) {
-                    return true;
-                }
-                locker.relock();
+    int removeIdx = -1;
+    Message *toDelete = nullptr;
+    QList<QSharedPointer<MessageListModel>> subthreads;
+    {
+        QMutexLocker locker(&m_modelMutex);
+        for (int i = 0; i < m_messages.count(); i++) {
+            Message* message = m_messages.at(i);
+            if (message->time == ts) {
+                removeIdx = i;
+                toDelete = message;
+                break;
             }
+            if (!message->messageThread.isNull() && message->messageThread.data() != this) {
+                subthreads.append(message->messageThread);
+            }
+        }
+    }
+    if (removeIdx >= 0) {
+        beginRemoveRows(QModelIndex(), removeIdx, removeIdx);
+        {
+            QMutexLocker locker(&m_modelMutex);
+            if (removeIdx < m_messages.count() && m_messages.at(removeIdx) == toDelete) {
+                m_messages.removeAt(removeIdx);
+            }
+        }
+        endRemoveRows();
+        delete toDelete;
+        return true;
+    }
+    for (const auto &threadModel : subthreads) {
+        if (threadModel->deleteMessage(ts)) {
+            return true;
         }
     }
     return false;
@@ -299,45 +306,57 @@ bool MessageListModel::deleteMessage(quint64 ts)
 
 void MessageListModel::clear()
 {
-    QMutexLocker locker(&m_modelMutex);
     beginResetModel();
-    for (Message* msg : m_messages) {
-        delete msg;
+    QList<Message*> oldMsgs;
+    {
+        QMutexLocker locker(&m_modelMutex);
+        oldMsgs.swap(m_messages);
     }
-    m_messages.clear();
+    qDeleteAll(oldMsgs);
     endResetModel();
 }
 
 void MessageListModel::appendMessageToModel(Message *message)
 {
-    m_modelMutex.lock();
-    beginInsertRows(QModelIndex(), m_messages.size(), m_messages.size());
-    m_messages.append(message);
-    m_modelMutex.unlock();
+    const int row = m_messages.size();
+    beginInsertRows(QModelIndex(), row, row);
+    {
+        QMutexLocker locker(&m_modelMutex);
+        m_messages.append(message);
+    }
     endInsertRows();
 }
 
 void MessageListModel::prependMessageToModel(Message *message)
 {
-    m_modelMutex.lock();
     beginInsertRows(QModelIndex(), 0, 0);
-    m_messages.prepend(message);
-    m_modelMutex.unlock();
+    {
+        QMutexLocker locker(&m_modelMutex);
+        m_messages.prepend(message);
+    }
     endInsertRows();
 }
 
 void MessageListModel::modelDump()
 {
-    QString fileName = QString("dump_ch_%1.json").arg(m_channelId);
+#ifdef SLAQ_DEBUG
+    const QString safeChannel = SlackSecurity::sanitizeFilename(m_channelId, QStringLiteral("channel"));
+    const QString fileName = QStringLiteral("dump_ch_%1.json").arg(safeChannel);
     QFile dumpFile(fileName);
-    dumpFile.open(QIODevice::WriteOnly);
+    if (!dumpFile.open(QIODevice::WriteOnly)) {
+        qWarning() << "Failed to open dump file:" << fileName;
+        return;
+    }
+    SlackSecurity::restrictFilePermissions(fileName);
     QJsonArray msgArray;
     for (Message* msg : m_messages) {
         msgArray.append(msg->toJson());
     }
-    QJsonDocument jdoc(msgArray);
-    dumpFile.write(jdoc.toJson());
+    dumpFile.write(QJsonDocument(msgArray).toJson());
     dumpFile.close();
+#else
+    qDebug() << "Channel dump disabled in release builds";
+#endif
 }
 
 void MessageListModel::sortMessages(bool asc)
@@ -389,10 +408,20 @@ void MessageListModel::preprocessMessage(Message *message)
 
 QString MessageListModel::firstMessageTs() const
 {
+    QMutexLocker locker(&m_modelMutex);
     if (!m_messages.isEmpty()) {
         return m_messages.last()->ts;
     }
     return "";
+}
+
+QString MessageListModel::latestMessageTs() const
+{
+    QMutexLocker locker(&m_modelMutex);
+    if (m_messages.isEmpty()) {
+        return QString();
+    }
+    return m_isThreadModel ? m_messages.last()->ts : m_messages.first()->ts;
 }
 
 int MessageListModel::countUnread(quint64 lastRead)
@@ -440,26 +469,50 @@ void MessageListModel::usersModelChanged(const QModelIndex &topLeft, const QMode
 }
 
 void MessageListModel::processChildMessage(Message* message) {
+    Message* parent_msg = this->message(message->thread_ts);
+    if (parent_msg != nullptr) {
+        parent_msg->replyCount = qMax(parent_msg->replyCount, static_cast<int>(parent_msg->replies.count())) + 1;
+        parent_msg->latestReplyTs = message->ts;
+        bool hasUser = false;
+        for (QObject *rplyObj : parent_msg->replies) {
+            if (static_cast<ReplyField*>(rplyObj)->m_userId == message->user_id) {
+                hasUser = true;
+                break;
+            }
+        }
+        if (!hasUser && !message->user_id.isEmpty()) {
+            ReplyField *rf = new ReplyField;
+            rf->moveToThread(qApp->thread());
+            QQmlEngine::setObjectOwnership(rf, QQmlEngine::CppOwnership);
+            rf->m_userId = message->user_id;
+            rf->m_ts = message->time;
+            rf->m_user = m_usersModel ? m_usersModel->user(message->user_id) : nullptr;
+            parent_msg->replies.append(rf);
+        }
+        m_modelMutex.lock();
+        const int parentRow = m_messages.indexOf(parent_msg);
+        m_modelMutex.unlock();
+        if (parentRow >= 0) {
+            const QModelIndex idx = index(parentRow);
+            emit dataChanged(idx, idx, {ThreadReplies, ThreadReplyCount, ThreadTs});
+        }
+    }
+
     QSharedPointer<MessageListModel> thrdModel = m_MessageThreads.value(message->thread_ts);
     if (thrdModel == nullptr) {
         //thread was not opened yet. Will fetch it on 1st open using conversations api
+        delete message;
         return;
     }
-    Message* parent_msg = this->message(message->thread_ts);
-    if (parent_msg != nullptr) {
-        if (parent_msg->messageThread.isNull()) {
-            parent_msg->messageThread = thrdModel;
-            //add parent message as a 1st message in the thread
-            //            if (thrdModel->rowCount(QModelIndex()) == 0) {
-            //                thrdModel->prependMessageToModel(parent_msg);
-            //                thrdModel->sortMessages();
-            //            }
-        }
+    if (parent_msg != nullptr && parent_msg->messageThread.isNull()) {
+        parent_msg->messageThread = thrdModel;
     }
     if (thrdModel->message(message->ts) == nullptr) {
         message->parentMessage = parent_msg;
         thrdModel->prependMessageToModel(message);
         thrdModel->sortMessages();
+    } else {
+        delete message;
     }
     if (!m_MessageThreads.contains(message->thread_ts)) {
         m_MessageThreads.insert(message->thread_ts, thrdModel);
@@ -482,10 +535,9 @@ void MessageListModel::addMessage(Message* message)
         }
         m_modelMutex.lock();
         if (!m_messages.isEmpty()) {
-            Message* prevMsg = prevMsg = m_messages.first();
+            Message* prevMsg = m_messages.first();
             message->isSameUser = (prevMsg->user_id == message->user_id);
-            message->timeDiffMs = internalTsDiff(prevMsg->time,  message->time);
-            Q_ASSERT_X(prevMsg->time != message->time, __PRETTY_FUNCTION__, "Time should not be equal");
+            message->timeDiffMs = internalTsDiff(prevMsg->time, message->time);
         }
         m_modelMutex.unlock();
         prependMessageToModel(message);
@@ -581,7 +633,7 @@ void MessageListModel::findNewUsers(QString& message)
     //DEBUG_BLOCK
 
     QPointer<::SlackUser> user;
-    QRegularExpressionMatchIterator i = m_newUserPattern.globalMatch(message);
+    QRegularExpressionMatchIterator i = newUserPattern().globalMatch(message);
     while (i.hasNext()) {
         QRegularExpressionMatch match = i.next();
         const QString& id = match.captured(1);
@@ -597,7 +649,7 @@ void MessageListModel::findNewUsers(QString& message)
             //m_formatter.replaceUserInfo(user.data(), message);
         }
     }
-    i = m_existingUserPattern.globalMatch(message);
+    i = existingUserPattern().globalMatch(message);
     while (i.hasNext()) {
         QRegularExpressionMatch match = i.next();
         const QString& id = match.captured(1);
@@ -626,13 +678,10 @@ void MessageListModel::addMessages(const QList<Message*> &messages, bool hasMore
         QList<Message*> _toAppend;
         QList<Message*> _toPrepend;
         for (Message* message : messages) {
-            //check for duplicates. Debug only purposes!
-            //            for (int i = 0; i < m_messages.count(); i++) {
-            //                if (m_messages.at(i)->ts == message->ts) {
-            //                    qWarning() << QString("Duplicate message for ts %1 at %2 messages %3").
-            //                                  arg(message->ts).arg(i).arg(m_messages.count());
-            //                }
-            //            }
+            if (isThread && this->message(message->ts) != nullptr) {
+                delete message;
+                continue;
+            }
             const bool isLater = m_messages.count() > 0 && message->time > m_messages.first()->time;
 
             if (isThread) {
@@ -665,7 +714,7 @@ void MessageListModel::addMessages(const QList<Message*> &messages, bool hasMore
             endInsertRows();
         }
         if (_toPrepend.count() > 0) {
-            beginInsertRows(QModelIndex(), 0, messages.count() - 1);
+            beginInsertRows(QModelIndex(), 0, _toPrepend.count() - 1);
             for (Message* message : _toPrepend) {
                 updateReactionUsers(message);
                 preprocessMessage(message);
@@ -732,6 +781,7 @@ QHash<int, QByteArray> MessageListModel::roleNames() const
     names[OriginalText] = "OriginalText";
     names[User] = "User";
     names[Time] = "Time";
+    names[DateString] = "DateString";
     names[Timestamp] = "Timestamp";
     names[SlackTimestamp] = "SlackTimestamp";
     names[Attachments] = "Attachments";
@@ -745,6 +795,7 @@ QHash<int, QByteArray> MessageListModel::roleNames() const
     names[SearchUserName] = "UserName";
     names[SearchPermalink] = "Permalink";
     names[ThreadReplies] = "ThreadReplies";
+    names[ThreadReplyCount] = "ThreadReplyCount";
     names[ThreadRepliesModel] = "ThreadRepliesModel";
     names[ThreadIsParentMessage] = "ThreadIsParentMessage";
     names[ThreadTs] = "ThreadTs";
@@ -793,11 +844,39 @@ void Message::setData(const QJsonObject &data)
         }
     }
 
-    for (const QJsonValue &repliesValue : data.value("replies").toArray()) {
-        ReplyField *msgReply = new ReplyField;
-        msgReply->setData(repliesValue.toObject());
-        QQmlEngine::setObjectOwnership(msgReply, QQmlEngine::CppOwnership);
-        replies.append(msgReply);
+    replyCount = data.value(QStringLiteral("reply_count")).toInt(0);
+    latestReplyTs = data.value(QStringLiteral("latest_reply")).toString();
+
+    const QJsonArray repliesArr = data.value(QStringLiteral("replies")).toArray();
+    if (!repliesArr.isEmpty()) {
+        for (const QJsonValue &repliesValue : repliesArr) {
+            ReplyField *msgReply = new ReplyField;
+            msgReply->moveToThread(qApp->thread());
+            msgReply->setData(repliesValue.toObject());
+            QQmlEngine::setObjectOwnership(msgReply, QQmlEngine::CppOwnership);
+            replies.append(msgReply);
+        }
+        if (replyCount < replies.count()) {
+            replyCount = replies.count();
+        }
+    } else {
+        const QJsonArray replyUsersArr = data.value(QStringLiteral("reply_users")).toArray();
+        const quint64 latestReplyInternalTs = latestReplyTs.isEmpty() ? 0 : slackTsToInternalTs(latestReplyTs);
+        for (const QJsonValue &userVal : replyUsersArr) {
+            const QString uid = userVal.toString();
+            if (uid.isEmpty()) {
+                continue;
+            }
+            ReplyField *msgReply = new ReplyField;
+            msgReply->moveToThread(qApp->thread());
+            msgReply->m_userId = uid;
+            msgReply->m_ts = latestReplyInternalTs;
+            QQmlEngine::setObjectOwnership(msgReply, QQmlEngine::CppOwnership);
+            replies.append(msgReply);
+        }
+        if (replyCount < replies.count()) {
+            replyCount = replies.count();
+        }
     }
 
     for (const QJsonValue &reactionValue : data.value("reactions").toArray()) {
@@ -876,13 +955,11 @@ void Attachment::setData(const QJsonObject &data)
     if (author_icon.isEmpty()) {
         author_icon = QUrl(data.value(QStringLiteral("service_icon")).toString());
     }
-    if (!author_link.isEmpty()) {
-        //"<a href=\"http://qt-project.org\">Qt Project website</a>."
-        author_name = QString("<a href=\"%1\">%2</a>").arg(author_link.toString()).arg(author_name);
+    if (!author_link.isEmpty() && SlackSecurity::isSafeExternalUrl(author_link)) {
+        author_name = QStringLiteral("<%1|%2>").arg(author_link.toString(), author_name);
     }
-    if (!titleLink.isEmpty()) {
-        //"<a href=\"http://qt-project.org\">Qt Project website</a>."
-        title = QString("<a href=\"%1\">%2</a>").arg(titleLink.toString()).arg(title);
+    if (!titleLink.isEmpty() && SlackSecurity::isSafeExternalUrl(titleLink)) {
+        title = QStringLiteral("<%1|%2>").arg(titleLink.toString(), title);
     }
 
 
@@ -971,6 +1048,12 @@ void AttachmentField::setData(const QJsonObject &data)
 }
 
 FileShare::FileShare(QObject *parent) : QObject (parent) {}
+
+FileShare::~FileShare()
+{
+    qDeleteAll(m_reactions);
+    m_reactions.clear();
+}
 
 void FileShare::setData(const QJsonObject &data)
 {

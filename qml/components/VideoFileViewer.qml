@@ -1,8 +1,7 @@
-import QtQuick 2.11
-import QtMultimedia 5.11
-import QtQuick.Controls 2.11
-import QtQuick.Layouts 1.11
-import Qt.labs.platform 1.0 as Platform
+import QtQuick
+import QtMultimedia
+import QtQuick.Controls
+import QtQuick.Layouts
 import ".."
 Item {
     id: videoItem
@@ -29,7 +28,7 @@ Item {
 
     Connections {
         target: downloadManager
-        onFinished: {
+        function onFinished(url, fileName, error) {
             if (url === videoUrl) {
                 console.log("set temp source", url, fileName)
                 video.source = "file://"+fileName
@@ -40,8 +39,13 @@ Item {
 
     MediaPlayer {
         id: video
-        audioRole: MediaPlayer.VideoRole
-        onPositionChanged: slider.value = position
+        audioOutput: AudioOutput {}
+        videoOutput: voutput
+        onPositionChanged: {
+            if (!slider.pressed) {
+                slider.value = position
+            }
+        }
         onDurationChanged: {
             console.log("duration", duration)
             if (duration > 0) {
@@ -51,18 +55,10 @@ Item {
                 slider.enabled = false
             }
         }
-        onErrorChanged: {
-            console.error("error for " + source + " : " + error + " playback state: " + playbackState)
+        onErrorOccurred: function(error, errorString) {
+            console.error("error for " + source + " : " + error + " (" + errorString + ") playback state: " + playbackState)
             if (error === MediaPlayer.ResourceError) {
                 errorDialog.showError("Media player", "Error playing video. Please, download the video and play locally")
-                //fallback to temporary file download
-                //TODO: disabled temporarily
-//                playButton.enabled = false
-//                downloadManager.append(fileshare.url_private_download,
-//                                       Platform.StandardPaths.writableLocation(
-//                                           Platform.StandardPaths.TempLocation)
-//                                       + "/" + fileshare.name,
-//                                       SlackClient.teamToken(teamId))
             }
         }
     }
@@ -74,7 +70,6 @@ Item {
             id: voutput
             Layout.fillHeight: true
             Layout.fillWidth: true
-            source: video
         }
         RowLayout {
             Layout.fillWidth: true
@@ -83,7 +78,7 @@ Item {
                 id: slider
                 Layout.fillWidth: true
                 from: 0
-                onPositionChanged: video.seek(value)
+                onMoved: video.position = value
             }
 
             Button {

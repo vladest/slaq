@@ -1,7 +1,7 @@
-import QtQuick 2.11
-import QtQuick.Controls 2.4
-import QtQuick.Window 2.3
-import QtQuick.Layouts 1.3
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Window
+import QtQuick.Layouts
 
 import SlackComponents 1.0
 
@@ -39,7 +39,7 @@ MouseArea {
     Connections {
         target: emojiSelector
         enabled: itemDelegate.emojiSelectorCalled
-        onEmojiSelected: {
+        function onEmojiSelected(emoji) {
             emojiSelectorCalled = false
             if (emojiSelector.state === "reaction" && emoji !== "") {
                 SlackClient.addReaction(teamId, channel.id, model.SlackTimestamp,
@@ -64,8 +64,9 @@ MouseArea {
                 visible: !sameuser || (isReplies && model.ThreadIsParentMessage)
                 height: visible ? Theme.avatarSize : 0
                 sourceSize: visible ? Qt.size(Theme.avatarSize, Theme.avatarSize) : Qt.size(0, 0)
-                source: visible && model.User !== null ? "image://emoji/slack/" + model.User.avatarUrl :
-                                                         "http://www.gravatar.com/avatar/default?d=identicon"
+                source: visible && model.User !== null && model.User.avatarUrl.toString().length > 0
+                        ? "image://emoji/slack/" + model.User.avatarUrl
+                        : ""
             }
 
             Column {
@@ -214,7 +215,7 @@ MouseArea {
                     SlaqTextTooltips {
                         id: contentLabel
                         y: parent.topPadding
-                        color: contentLabel.palette.windowText
+                        color: window.palette.text
                         linkColor: contentLabel.palette.link
                         width: parent.width
                         font.pixelSize: Theme.fontSizeLarge
@@ -226,47 +227,6 @@ MouseArea {
                         wrapMode: Text.Wrap
                         selectByMouse: true
                         itemFocusOnUnselect: messageInput
-                    }
-                }
-
-                RowLayout {
-                    id: rowLayout
-                    visible: ThreadReplies.length > 0 && isReplies == false
-                    width: parent.width
-                    height: visible ? 16 : 0
-                    spacing: Theme.paddingSmall
-
-                    Label {
-                        id: repliesLabel
-                        Layout.alignment: Qt.AlignHCenter
-                        text: ThreadReplies.length + " " + (ThreadReplies.length === 1 ?
-                                  qsTr("reply:") : qsTr("replies:"))
-                    }
-
-                    ListView {
-                        id: repliesView
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        clip: true
-                        spacing: Theme.paddingTiny
-                        property int messagesIndex: index
-                        property var messagesModel: model
-                        property var threadRepliesModel: ThreadRepliesModel
-                        orientation: ListView.Horizontal
-                        model: ThreadReplies
-                        delegate: Image {
-                            source: "image://emoji/slack/" + ThreadReplies[index].user.avatarUrl
-                            sourceSize: Qt.size(16, 16)
-                            MouseArea {
-                                anchors.fill: parent
-                                onClicked: {
-                                    console.log("clicked replies", repliesView.messagesIndex)
-                                    channelRoot.openReplies(itemDelegate.ListView.view.model, repliesView.messagesIndex,
-                                                            messagesModel)
-
-                                }
-                            }
-                        }
                     }
                 }
             }
@@ -306,20 +266,22 @@ MouseArea {
                     width: column.width
                     //Layout.maximumWidth: column.width
                     attachment: Attachments[index]
-                    onLinkClicked: handleLink(link)
                 }
             }
         }
 
         Item {
-            height: visible ? Theme.paddingSmall : 0
-            width: height
+            height: visible ? 6 : 0
+            width: 1
             visible: reactionsRepeater.count > 0
         }
 
-        Row {
-            spacing: 5
-            leftPadding: Theme.avatarSize + Theme.paddingMedium
+        Flow {
+            id: reactionsFlow
+            visible: reactionsRepeater.count > 0
+            width: parent.width - Theme.avatarSize - Theme.paddingMedium
+            x: Theme.avatarSize + Theme.paddingMedium
+            spacing: 6
 
             Repeater {
                 id: reactionsRepeater
@@ -327,6 +289,149 @@ MouseArea {
 
                 Reaction {
                     reaction: Reactions[index]
+                    selfUserId: teamRoot.slackClient.teamInfo().selfId
+                }
+            }
+
+            AbstractButton {
+                id: addReactionPill
+                visible: !isSearchResult && reactionsRepeater.count > 0
+                implicitWidth: 34
+                implicitHeight: 26
+                padding: 0
+                hoverEnabled: true
+                ToolTip.visible: hovered
+                ToolTip.delay: 400
+                ToolTip.text: qsTr("Add reaction")
+
+                contentItem: Label {
+                    text: "☺+"
+                    font.pixelSize: 13
+                    font.weight: Font.Medium
+                    color: addReactionPill.palette.windowText
+                    opacity: addReactionPill.hovered ? 0.95 : 0.72
+                    verticalAlignment: Text.AlignVCenter
+                    horizontalAlignment: Text.AlignHCenter
+                }
+
+                background: Rectangle {
+                    radius: height / 2
+                    color: addReactionPill.hovered
+                           ? Qt.rgba(addReactionPill.palette.windowText.r, addReactionPill.palette.windowText.g, addReactionPill.palette.windowText.b, 0.14)
+                           : Qt.rgba(addReactionPill.palette.windowText.r, addReactionPill.palette.windowText.g, addReactionPill.palette.windowText.b, 0.08)
+                    border.width: 1
+                    border.color: addReactionPill.hovered
+                                  ? Qt.rgba(addReactionPill.palette.windowText.r, addReactionPill.palette.windowText.g, addReactionPill.palette.windowText.b, 0.22)
+                                  : "transparent"
+                }
+
+                HoverHandler {
+                    cursorShape: Qt.PointingHandCursor
+                }
+
+                onClicked: {
+                    emojiSelector.x = mapToItem(teamsSwipe, 0, 0).x
+                    emojiSelector.y = mapToItem(teamsSwipe, 0, 0).y - emojiSelector.height
+                    emojiSelector.state = "reaction"
+                    itemDelegate.emojiSelectorCalled = true
+                    emojiSelector.open()
+                }
+            }
+        }
+
+        Item {
+            height: visible ? 6 : 0
+            width: 1
+            visible: ThreadReplyCount > 0 && !isReplies
+        }
+
+        Rectangle {
+            id: repliesBar
+            visible: ThreadReplyCount > 0 && !isReplies
+            x: Theme.avatarSize + Theme.paddingMedium
+            width: Math.min(parent.width - Theme.avatarSize - Theme.paddingMedium,
+                            Math.max(repliesRow.implicitWidth + 16, 220))
+            height: visible ? 32 : 0
+            radius: 6
+            color: repliesMouse.containsMouse
+                   ? Qt.rgba(window.palette.windowText.r, window.palette.windowText.g, window.palette.windowText.b, 0.08)
+                   : "transparent"
+            border.width: 1
+            border.color: repliesMouse.containsMouse
+                          ? Qt.rgba(window.palette.windowText.r, window.palette.windowText.g, window.palette.windowText.b, 0.16)
+                          : "transparent"
+
+            Behavior on color { ColorAnimation { duration: 100 } }
+            Behavior on border.color { ColorAnimation { duration: 100 } }
+
+            property int messagesIndex: index
+            property var messagesModel: model
+
+            Row {
+                id: repliesRow
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.left: parent.left
+                anchors.leftMargin: 4
+                spacing: 6
+
+                Row {
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 4
+
+                    Repeater {
+                        model: Math.min(ThreadReplies.length, 5)
+                        delegate: Rectangle {
+                            readonly property var replyObj: ThreadReplies[index]
+                            readonly property string avatarPath: (replyObj != null && replyObj.user != null && replyObj.user.avatarUrl !== "")
+                                                                 ? ("image://emoji/slack/" + replyObj.user.avatarUrl) : ""
+                            width: 24
+                            height: 24
+                            radius: 5
+                            clip: true
+                            color: Qt.rgba(window.palette.windowText.r, window.palette.windowText.g, window.palette.windowText.b, 0.12)
+                            visible: avatarPath.length > 0
+
+                            Image {
+                                anchors.fill: parent
+                                source: parent.avatarPath
+                                sourceSize: Qt.size(24, 24)
+                                fillMode: Image.PreserveAspectCrop
+                                smooth: true
+                            }
+                        }
+                    }
+                }
+
+                Label {
+                    id: repliesCountLabel
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: ThreadReplyCount === 1
+                          ? qsTr("1 reply")
+                          : qsTr("%1 replies").arg(ThreadReplyCount)
+                    color: "#1d9bd1"
+                    font.pixelSize: 13
+                    font.weight: Font.DemiBold
+                    font.underline: repliesMouse.containsMouse
+                }
+
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("View thread ›")
+                    font.pixelSize: 12
+                    opacity: repliesMouse.containsMouse ? 0.65 : 0.0
+                    Behavior on opacity { NumberAnimation { duration: 100 } }
+                }
+            }
+
+            MouseArea {
+                id: repliesMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: {
+                    channelRoot.openReplies(itemDelegate.ListView.view.model,
+                                            repliesBar.messagesIndex,
+                                            repliesBar.messagesModel)
                 }
             }
         }
@@ -334,7 +439,7 @@ MouseArea {
 
     onClicked: {
         if (model.Permalink !== "") {
-            Qt.openUrlExternally(model.Permalink)
+            SlackClient.openExternalUrl(model.Permalink)
         }
     }
 
@@ -346,8 +451,7 @@ MouseArea {
                 SlackClient.joinChannel(teamRoot.teamId, id)
             }
         } else {
-            console.log("external link", link)
-            Qt.openUrlExternally(link)
+            SlackClient.openExternalUrl(link)
         }
     }
 }

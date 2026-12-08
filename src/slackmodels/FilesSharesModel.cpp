@@ -8,6 +8,13 @@ FilesSharesModel::FilesSharesModel(QObject *parent,
 {
 }
 
+FilesSharesModel::~FilesSharesModel()
+{
+    qDeleteAll(m_fileShares);
+    m_fileShares.clear();
+    m_filesIds.clear();
+}
+
 void FilesSharesModel::addFileShares(const QList<FileShare *> &fshares, int total, int page, int pages)
 {
     qDebug() << "Adding" << fshares.count() << "file shares";
@@ -19,29 +26,34 @@ void FilesSharesModel::addFileShares(const QList<FileShare *> &fshares, int tota
     }
 
     QList<FileShare *> _fileShares;
+    QList<int> updatedRows;
 
-    QMutexLocker locker(&m_mutex);
     for (FileShare* fs : fshares) {
         int _row = m_filesIds.value(fs->m_id, -1);
-        if (_row != -1) {
+        if (_row != -1 && _row < m_fileShares.size()) {
+            FileShare *oldFs = m_fileShares.at(_row);
             m_fileShares.replace(_row, fs);
-            locker.unlock();
-            QModelIndex index = QAbstractListModel::index(_row, 0,  QModelIndex());
-            emit dataChanged(index, index);
-            locker.relock();
+            if (oldFs != fs) {
+                delete oldFs;
+            }
+            updatedRows.append(_row);
         } else {
             _fileShares.append(fs);
         }
     }
 
-    if (_fileShares.size() > 0) {
-        qDebug() << "actually added to fileshares" << _fileShares.size();
-        beginInsertRows(QModelIndex(), m_filesIds.size(), m_filesIds.size() + _fileShares.size() - 1);
+    for (int row : updatedRows) {
+        QModelIndex index = QAbstractListModel::index(row, 0, QModelIndex());
+        emit dataChanged(index, index);
+    }
+
+    if (!_fileShares.isEmpty()) {
+        beginInsertRows(QModelIndex(), m_fileShares.size(), m_fileShares.size() + _fileShares.size() - 1);
         for (FileShare* fs : _fileShares) {
             m_fileShares.append(fs);
             m_filesIds.insert(fs->m_id, m_fileShares.size() - 1);
         }
-        m_fetched += _fileShares.size();
+        m_fetched = m_fileShares.size();
         endInsertRows();
     }
 
@@ -68,13 +80,16 @@ void FilesSharesModel::retreiveFilesFor(const QString &channel, const QString &u
 
 void FilesSharesModel::deleteFile(const QString &fileId)
 {
-    QMutexLocker locker(&m_mutex);
     int _index = m_filesIds.value(fileId, -1);
     if (_index >= 0 && _index < m_fileShares.size()) {
         FileShare* _fshare = m_fileShares.at(_index);
         beginRemoveRows(QModelIndex(), _index, _index);
         m_fileShares.removeAt(_index);
-        m_filesIds.remove(fileId);
+        m_filesIds.clear();
+        for (int i = 0; i < m_fileShares.size(); ++i) {
+            m_filesIds.insert(m_fileShares.at(i)->m_id, i);
+        }
+        m_fetched = m_fileShares.size();
         endRemoveRows();
         delete _fshare;
     }

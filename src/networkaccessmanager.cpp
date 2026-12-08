@@ -1,4 +1,5 @@
 #include "networkaccessmanager.h"
+#include "slacksecurity.h"
 
 NetworkAccessManager::NetworkAccessManager(QObject *parent) :
     QNetworkAccessManager(parent)
@@ -9,19 +10,24 @@ NetworkAccessManager::NetworkAccessManager(QObject *parent) :
 QNetworkReply *NetworkAccessManager::createRequest(Operation op, const QNetworkRequest &request, QIODevice *outgoingData)
 {
     const QUrl& url = request.url();
-    if (url.scheme() == "team") {
-
+    if (url.scheme() == QLatin1String("team")) {
         QNetworkRequest copy(request);
-        copy.setUrl(QUrl(url.path().remove(0, 1)));
+        const QUrl targetUrl(url.path().mid(1));
+        if (!SlackSecurity::isAllowedAuthUrl(targetUrl)) {
+            qWarning() << "Blocked team:// request to untrusted URL:" << targetUrl.scheme() << targetUrl.host();
+            copy.setUrl(QUrl());
+            return QNetworkAccessManager::createRequest(op, copy, outgoingData);
+        }
+        copy.setUrl(targetUrl);
 
-        QString token = config->accessToken(url.host().toUpper());
-        if (!token.isEmpty()) {
-            copy.setRawHeader(QString("Authorization").toUtf8(), QString("Bearer " + token).toUtf8());
-        } else {
+        const QString teamKey = url.host().toUpper();
+        const QString token = config->accessToken(teamKey);
+        const QString cookie = config->sessionCookie(teamKey);
+        if (token.isEmpty()) {
             qWarning() << "token for team" << url.host() << "not found";
         }
+        SlackSecurity::applySlackAuthHeaders(copy, token, cookie);
         return QNetworkAccessManager::createRequest(op, copy, outgoingData);
-    } else {
-        return QNetworkAccessManager::createRequest(op, request, outgoingData);
     }
+    return QNetworkAccessManager::createRequest(op, request, outgoingData);
 }

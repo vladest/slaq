@@ -329,7 +329,9 @@ UsersModel::UsersModel(QObject *parent) : QAbstractListModel(parent)
 {}
 
 UsersModel::~UsersModel() {
-    qWarning() << "Deleting User Model";
+    qDeleteAll(m_users);
+    m_users.clear();
+    m_userIds.clear();
 }
 
 QVariant UsersModel::data(const QModelIndex &index, int role) const
@@ -340,9 +342,14 @@ QVariant UsersModel::data(const QModelIndex &index, int role) const
         return QVariant();
     }
 
+    SlackUser *u = m_users.value(m_userIds.at(row)).data();
     switch (role) {
     case UserObject:
-        return QVariant::fromValue(m_users.value(m_userIds.at(row)).data());
+        return QVariant::fromValue(u);
+    case UserName:
+        return u ? u->username() : QString();
+    case FullName:
+        return u ? u->fullName() : QString();
     default:
         qWarning() << "Invalid role" << role;
         return QVariant();
@@ -353,6 +360,8 @@ QHash<int, QByteArray> UsersModel::roleNames() const
 {
     QHash<int, QByteArray> names;
     names[UserObject] = "UserObject";
+    names[UserName] = "UserName";
+    names[FullName] = "FullName";
     return names;
 
 }
@@ -385,26 +394,31 @@ QPointer<SlackUser> UsersModel::updateUser(const QJsonObject &userData)
 
 void UsersModel::addUser(SlackUser *user)
 {
+    if (user == nullptr) {
+        return;
+    }
     user->moveToThread(qApp->thread());
-    QMutexLocker locker(&m_modelMutex);
-    int row  = m_userIds.indexOf(user->userId());
+    const QString key = (user->isBot() && !user->botId().isEmpty()) ? user->botId() : user->userId();
+    int row = m_userIds.indexOf(key);
     if (row >= 0) {
-        m_users.insert(user->userId(), user);
-        QModelIndex index = QAbstractListModel::index(row, 0,  QModelIndex());
+        QPointer<SlackUser> existing = m_users.value(key);
+        if (!existing.isNull() && existing.data() != user) {
+            if (existing->username().isEmpty() && !user->username().isEmpty()) {
+                existing->copyData(*user);
+            }
+            user->deleteLater();
+        } else {
+            m_users.insert(key, user);
+        }
+        QModelIndex index = QAbstractListModel::index(row, 0, QModelIndex());
         emit dataChanged(index, index, roleNames().keys().toVector());
     } else {
-        beginInsertRows(QModelIndex(), m_users.count(), m_users.count());
-        if (user->isBot() && !user->botId().isEmpty()) {
-            m_userIds.append(user->botId());
-            m_users.insert(user->botId(), user);
-        } else {
-            m_userIds.append(user->userId());
-            m_users.insert(user->userId(), user);
-        }
+        const int insertRow = m_userIds.count();
+        beginInsertRows(QModelIndex(), insertRow, insertRow);
+        m_userIds.append(key);
+        m_users.insert(key, user);
         endInsertRows();
         if (user->username().isEmpty()) {
-            //user data is empty. request user's info
-            //qDebug() << "requesting users info for" << user->userId();
             emit requestUserInfo(user);
         }
     }
@@ -420,46 +434,52 @@ void UsersModel::addUser(const QJsonObject &userData)
 
 void UsersModel::addUsers(const QList<QPointer<SlackUser>>& users, bool last)
 {
-    int _count = m_users.count();
-    //qDebug() << "Adding users" << _count << last;
-
     m_addingUsers = true;
-    {
-        QMutexLocker locker(&m_modelMutex);
-        for (QPointer<SlackUser> user : users) {
-            if (m_users.contains(user->userId())) {
-                QPointer<SlackUser> _user = m_users.value(user->userId());
-                if (_user->username().isEmpty() && !user->username().isEmpty()) {
-                    _user->copyData(user.data());
-                    int row = m_userIds.indexOf(_user->userId());
+    QList<QPair<QString, QPointer<SlackUser>>> newEntries;
+    QList<int> updatedRows;
+
+    for (QPointer<SlackUser> user : users) {
+        if (user.isNull()) {
+            continue;
+        }
+        const QString key = (user->isBot() && !user->botId().isEmpty()) ? user->botId() : user->userId();
+        if (m_users.contains(key)) {
+            QPointer<SlackUser> existing = m_users.value(key);
+            if (!existing.isNull() && existing.data() != user.data()) {
+                if (existing->username().isEmpty() && !user->username().isEmpty()) {
+                    existing->copyData(*user);
+                    const int row = m_userIds.indexOf(key);
                     if (row >= 0) {
-                        QModelIndex index = QAbstractListModel::index(row, 0,  QModelIndex());
-                        emit dataChanged(index, index, roleNames().keys().toVector());
+                        updatedRows.append(row);
                     }
                 }
-                continue;
+                user->deleteLater();
             }
-            int _cnt = m_users.count();
-            //if user is a bot as well
-            if (user->isBot() && !user->botId().isEmpty()) {
-                m_users.insert(user->botId(), user);
-                if (_cnt < m_users.count()) { //user added
-                    m_userIds.append(user->botId());
-                }
-            } else {
-                m_users.insert(user->userId(), user);
-                if (_cnt < m_users.count()) {
-                    m_userIds.append(user->userId());
-                }
-            }
-            //qDebug() << "Added user" << user->userId() << this;
+            continue;
         }
+        newEntries.append({key, user});
     }
-    _count = m_users.count() - _count;
-    if (_count > 0) {
-        beginInsertRows(QModelIndex(), m_userIds.count(), m_userIds.count() + _count - 1);
+
+    if (!newEntries.isEmpty()) {
+        const int startRow = m_userIds.count();
+        beginInsertRows(QModelIndex(), startRow, startRow + newEntries.count() - 1);
+        for (const auto &entry : newEntries) {
+            if (!m_users.contains(entry.first)) {
+                m_users.insert(entry.first, entry.second);
+                m_userIds.append(entry.first);
+            } else if (!entry.second.isNull()) {
+                entry.second->deleteLater();
+            }
+        }
         endInsertRows();
     }
+
+    const QVector<int> allRoles = roleNames().keys().toVector();
+    for (int row : updatedRows) {
+        const QModelIndex idx = QAbstractListModel::index(row, 0, QModelIndex());
+        emit dataChanged(idx, idx, allRoles);
+    }
+
     if (last) {
         m_addingUsers = false;
         qDebug() << "added users" << m_userIds.count() << m_users.count();
@@ -511,8 +531,15 @@ bool UsersModel::isSelected() const
 
 void UsersModel::setSelected(int index)
 {
-    QString _id = m_userIds.at(index);
-    m_users.value(_id)->setSelected(!m_users.value(_id)->selected());
+    if (index < 0 || index >= m_userIds.size()) {
+        return;
+    }
+    const QString _id = m_userIds.at(index);
+    QPointer<SlackUser> u = m_users.value(_id);
+    if (u.isNull()) {
+        return;
+    }
+    u->setSelected(!u->selected());
     m_selected = isSelected();
     emit selectedChanged(m_selected);
 }

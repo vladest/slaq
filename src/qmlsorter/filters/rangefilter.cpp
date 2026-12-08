@@ -128,10 +128,20 @@ void RangeFilter::setMaximumInclusive(bool maximumInclusive)
 bool RangeFilter::filterRow(const QModelIndex& sourceIndex, const QQmlSortFilterProxyModel& proxyModel) const
 {
     QVariant value = sourceData(sourceIndex, proxyModel);
-    bool lessThanMin = m_minimumValue.isValid() &&
-            m_minimumInclusive ? value < m_minimumValue : value <= m_minimumValue;
-    bool moreThanMax = m_maximumValue.isValid() &&
-            m_maximumInclusive ? value > m_maximumValue : value >= m_maximumValue;
+    bool lessThanMin = false;
+    if (m_minimumValue.isValid()) {
+        const auto cmp = QVariant::compare(value, m_minimumValue);
+        lessThanMin = m_minimumInclusive
+                ? (cmp == QPartialOrdering::Less)
+                : (cmp == QPartialOrdering::Less || cmp == QPartialOrdering::Equivalent);
+    }
+    bool moreThanMax = false;
+    if (m_maximumValue.isValid()) {
+        const auto cmp = QVariant::compare(value, m_maximumValue);
+        moreThanMax = m_maximumInclusive
+                ? (cmp == QPartialOrdering::Greater)
+                : (cmp == QPartialOrdering::Greater || cmp == QPartialOrdering::Equivalent);
+    }
     return !(lessThanMin || moreThanMax);
 }
 

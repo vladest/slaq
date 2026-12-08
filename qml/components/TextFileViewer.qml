@@ -1,5 +1,5 @@
-import QtQuick 2.11
-import QtQuick.Controls 2.4
+import QtQuick
+import QtQuick.Controls
 
 Item {
     width: textEdit.width
@@ -14,9 +14,9 @@ Item {
         id: textEdit
         width: paintedWidth
         height: paintedHeight
-        text: fileshare.preview_highlight !== "" ? fileshare.preview_highlight : qsTr("Preview not available")
+        text: fileshare.preview !== "" ? fileshare.preview : qsTr("Preview not available")
         wrapMode: Text.WordWrap
-        textFormat: Text.RichText
+        textFormat: Text.PlainText
         renderType: Text.QtRendering
     }
 }

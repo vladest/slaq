@@ -42,7 +42,7 @@ public:
     };
     Q_ENUM(Presence)
 
-    SlackUser(QObject *parent = nullptr);
+    explicit SlackUser(QObject *parent = nullptr);
     SlackUser(const SlackUser& copy, QObject *parent = nullptr);
     SlackUser(const QString& id, const QString& name, QObject *parent = nullptr);
 
@@ -126,6 +126,8 @@ class UsersModel : public QAbstractListModel
 public:
     enum Fields {
         UserObject,
+        UserName,
+        FullName,
         FieldsCount
     };
 

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <QHash>
+#include <QMutex>
 #include <QObject>
 #include <QSettings>
 
@@ -14,33 +16,30 @@ public:
     void setUserInfo(const QString &userId, const QString &teamId, const QString &teamName);
     void loadTeamInfo(TeamInfo& teamInfo);
     void saveTeamInfo(const TeamInfo& teamInfo);
+    void removeTeam(const QString &teamId);
 
     static void clearWebViewCache();
     static SlackConfig *instance();
 
-    Q_INVOKABLE QString teamId() { return m_currentTeamId; }
-    Q_INVOKABLE QString teamName() { return m_currentTeamName; }
-
-    Q_INVOKABLE bool hasUserInfo() { return (!m_currentUserId.isEmpty()
-                                 && !m_currentTeamId.isEmpty()
-                                 && !m_currentTeamName.isEmpty());
-    }
+    Q_INVOKABLE QString teamId() const;
+    Q_INVOKABLE QString teamName() const;
+    Q_INVOKABLE bool hasUserInfo() const;
 
     QStringList teams();
     void setTeams(const QStringList& teams);
     QString accessToken(const QString& teamId);
+    QString sessionCookie(const QString& teamId);
+    QString sessionCookieForToken(const QString& token);
 
-signals:
-
-public slots:
 private:
     explicit SlackConfig(QObject *parent = nullptr);
 
 private:
+    mutable QMutex m_mutex;
     QSettings m_settings;
     QString m_currentUserId;
     QString m_currentTeamId;
     QString m_currentTeamName;
     QHash<QString, QString> m_teamsTokens;
+    QHash<QString, QString> m_teamsCookies;
 };
-

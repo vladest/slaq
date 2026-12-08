@@ -1,28 +1,38 @@
-import QtQuick 2.11
-import QtQuick.Controls 2.4
+import QtQuick
+import QtQuick.Controls
 import com.iskrembilen 1.0
 
 Control {
+    id: root
     property User user: null
     property bool showNoImage: false
+
+    readonly property string emojiName: (user != null && user.statusEmoji.length > 2)
+                                        ? user.statusEmoji.slice(1, -1) : ""
+    readonly property bool isCustom: emojiName.length > 0 && ImagesCache.isCustomEmoji(emojiName)
+
     hoverEnabled: true
     ToolTip.delay: 100
-    ToolTip.visible: hovered && user.status !== ""
+    ToolTip.visible: hovered && user != null && user.status !== ""
     ToolTip.text: user != null ? user.status : ""
 
     Image {
         id: image
+        anchors.fill: parent
         sourceSize: Qt.size(parent.width, parent.height)
-        visible: !ImagesCache.isUnicode
+        visible: root.isCustom || (root.emojiName.length === 0 && root.showNoImage)
         smooth: true
-        cache: false
-        source: visible && user != null && user.statusEmoji.length > 0 ? "image://emoji/" + user.statusEmoji.slice(1, -1) :
-                                                        showNoImage ? "qrc:/icons/no-image.png" : ""
+        cache: true
+        fillMode: Image.PreserveAspectFit
+        source: root.isCustom
+                ? "image://emoji/" + root.emojiName
+                : (root.emojiName.length === 0 && root.showNoImage ? "qrc:/icons/no-image.png" : "")
     }
     Label {
-        visible: ImagesCache.isUnicode
-        text: user != null ? ImagesCache.getEmojiByName(user.statusEmoji.slice(1, -1)) : ""
-        font.family: "Twitter Color Emoji"
+        anchors.fill: parent
+        visible: root.emojiName.length > 0 && !root.isCustom
+        text: root.emojiName.length > 0 ? ImagesCache.getEmojiByName(root.emojiName) : ""
+        font.family: ImagesCache.emojiFontFamily
         font.pixelSize: parent.height - 2
         font.italic: false
         font.underline: false

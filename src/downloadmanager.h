@@ -10,6 +10,7 @@ class DownloadManager: public QObject
     Q_OBJECT
 public:
     explicit DownloadManager(QObject *parent = nullptr);
+    ~DownloadManager() override;
 
     Q_INVOKABLE void append(const QUrl &url, const QString& where, const QString& token);
     Q_INVOKABLE void clearBuffer(const QUrl &url);
@@ -41,12 +42,13 @@ private:
     QQueue<DownloadRequest> downloadQueue;
     QNetworkReply *currentDownload = nullptr;
     QFile output;
-    QTime downloadTime;
+    QElapsedTimer downloadTime;
     DownloadRequest currentRequest;
     QHash<QUrl, QByteArray> m_downloadedBuffers;
     QHash<QUrl, QTemporaryFile*> m_temporaryDownloads;
 
     int downloadedCount = 0;
     int totalCount = 0;
+    bool m_downloading = false;
 };
 

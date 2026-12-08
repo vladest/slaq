@@ -1,4 +1,4 @@
-import QtQuick 2.11
+import QtQuick
 import SlackComponents 1.0
 import ".."
 
@@ -7,8 +7,8 @@ SlackText {
     verticalAlignment: Text.AlignVCenter
     wrapMode: Text.Wrap
     selectByMouse: true
-    onLinkActivated: handleLink(link)
-    onLinkHovered:  {
+    onLinkActivated: function(link) { handleLink(link) }
+    onLinkHovered: function(link, x, y) {
         if (link !== "") {
             msgToolTip.text = link
             var coord = mapToItem(teamsSwipe, x, y)
@@ -19,7 +19,7 @@ SlackText {
             msgToolTip.close()
         }
     }
-    onImageHovered:  {
+    onImageHovered: function(imagelink, x, y) {
         if (imagelink.length <= 0) {
             msgToolTip.close()
             return

@@ -1,4 +1,5 @@
 #include "slackstream.h"
+#include "slacksecurity.h"
 #include <QThread>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -26,10 +27,23 @@ SlackStream::~SlackStream()
     webSocket->abort();
 }
 
-void SlackStream::listen(const QUrl& url)
+void SlackStream::listen(const QUrl& url, const QString &sessionCookie)
 {
-    qDebug() << "Connect socket" << url << QThread::currentThread();
-    webSocket->open(url);
+    if (!SlackSecurity::isAllowedWebSocketUrl(url)) {
+        qWarning() << "Refusing to open WebSocket to untrusted URL:" << url.scheme() << url.host();
+        return;
+    }
+    qDebug() << "Connect socket" << url.toString(QUrl::RemoveQuery) << QThread::currentThread();
+    if (sessionCookie.isEmpty()) {
+        webSocket->open(url);
+    } else {
+        QNetworkRequest req(url);
+        req.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
+        req.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
+        req.setRawHeader("Cookie", QByteArray("d=") + sessionCookie.toUtf8());
+        req.setRawHeader("Origin", "https://app.slack.com");
+        webSocket->open(req);
+    }
 }
 
 void SlackStream::checkConnection()

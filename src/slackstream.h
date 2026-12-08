@@ -23,7 +23,7 @@ signals:
     void messageReceived(QJsonObject message);
 
 public slots:
-    void listen(const QUrl &url);
+    void listen(const QUrl &url, const QString &sessionCookie = QString());
     void checkConnection();
     void handleListerStart();
     void handleListerEnd();

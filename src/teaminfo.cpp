@@ -3,6 +3,26 @@
 
 TeamInfo::TeamInfo(QObject *parent): QObject(parent) {}
 
+TeamInfo::~TeamInfo()
+{
+    if (m_chats) {
+        m_chats->deleteLater();
+        m_chats = nullptr;
+    }
+    if (m_searchMessages) {
+        m_searchMessages->deleteLater();
+        m_searchMessages = nullptr;
+    }
+    if (m_fileSharesModel) {
+        m_fileSharesModel->deleteLater();
+        m_fileSharesModel = nullptr;
+    }
+    if (m_users) {
+        m_users->deleteLater();
+        m_users = nullptr;
+    }
+}
+
 void TeamInfo::parseTeamInfoData(const QJsonObject &teamObj) {
     QString _id = teamObj.value(QStringLiteral("id")).toString();
 
@@ -98,7 +118,7 @@ void TeamInfo::createModels(SlackTeamClient *slackClient)
 
 SlackUser *TeamInfo::selfUser() const
 {
-    return m_users->user(m_selfId);
+    return m_users ? m_users->user(m_selfId) : nullptr;
 }
 
 QString TeamInfo::selfId() const
@@ -201,11 +221,27 @@ void TeamInfo::setTeamToken(const QString &teamToken) {
     emit teamTokenChanged(m_teamToken);
 }
 
-void TeamInfo::setLastChannel(const QString &lastChannel)
-{
-    if (m_lastChannel == lastChannel)
+void TeamInfo::setTeamCookie(const QString &teamCookie) {
+    if (m_teamCookie == teamCookie)
         return;
 
-    m_lastChannel = lastChannel;
-    emit lastChannelChanged(m_lastChannel);
+    m_teamCookie = teamCookie;
+    emit teamCookieChanged(m_teamCookie);
+}
+
+QString TeamInfo::lastChannel() const
+{
+    QMutexLocker lock(&m_lastChannelMutex);
+    return m_lastChannel;
+}
+
+void TeamInfo::setLastChannel(const QString &lastChannel)
+{
+    {
+        QMutexLocker lock(&m_lastChannelMutex);
+        if (m_lastChannel == lastChannel)
+            return;
+        m_lastChannel = lastChannel;
+    }
+    emit lastChannelChanged(lastChannel);
 }

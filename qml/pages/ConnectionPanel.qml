@@ -1,6 +1,6 @@
-import QtQuick 2.8
-import QtQuick.Controls 2.4
-import QtQuick.Window 2.3
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Window
 import ".."
 
 Drawer {
@@ -40,28 +40,28 @@ Drawer {
 
     Connections {
         target: SlackClient
-        onConnected: {
+        function onConnected(teamId) {
             statusMessage.text = qsTr("Connected")
             connectionPanel.close()
             busyIndicator.running = false
             reconnectButton.enabled = false
         }
 
-        onReconnecting: {
+        function onReconnecting(teamId) {
             statusMessage.text = qsTr("Reconnecting")
             connectionPanel.open()
             busyIndicator.running = true
             reconnectButton.enabled = false
         }
 
-        onDisconnected: {
+        function onDisconnected(teamId) {
             statusMessage.text = qsTr("Disconnected")
             connectionPanel.open()
             busyIndicator.running = false
             reconnectButton.enabled = true
         }
 
-        onNetworkOff: {
+        function onNetworkOff(teamId) {
             statusMessage.text = qsTr("No network connection")
             connectionPanel.open()
             busyIndicator.running = false

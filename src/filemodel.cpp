@@ -27,7 +27,12 @@ along with Nome-Programma.  If not, see <http://www.gnu.org/licenses/>
 FileModel::FileModel(QObject *parent) :
     QAbstractListModel(parent)
 {
-    setSearchPath("foo");
+}
+
+FileModel::~FileModel()
+{
+    qDeleteAll(fileList);
+    fileList.clear();
 }
 
 QHash<int, QByteArray> FileModel::roleNames() const
@@ -53,24 +58,28 @@ void FileModel::searchFiles(const QString& path)
              << "*.jpeg"
              << "*.png"
              << "*.gif";
-    const QFileInfoList &list = dir.entryInfoList(accepted, QDir::AllDirs | QDir::NoDot | QDir::NoSymLinks | QDir::Files, QDir::DirsFirst | QDir::Time);
-    foreach (const QFileInfo &info, list) {
+    const QFileInfoList list = dir.entryInfoList(accepted, QDir::AllDirs | QDir::NoDot | QDir::NoSymLinks | QDir::Files, QDir::DirsFirst | QDir::Time);
+    QList<FileInfo *> newFiles;
+    newFiles.reserve(list.size());
+    for (const QFileInfo &info : list) {
         if (info.fileName() == "..") {
             continue;
         }
-
-        if (info.isDir()) {
-//            searchFiles(info.filePath());
-        } else if (info.isFile()) {
-            beginInsertRows(QModelIndex(), rowCount(), rowCount());
-            fileList.append(new FileInfo(info.fileName(), info.absoluteFilePath(), info.size()));
-            endInsertRows();
+        if (info.isFile()) {
+            newFiles.append(new FileInfo(info.fileName(), info.absoluteFilePath(), static_cast<int>(info.size())));
         }
     }
+    beginResetModel();
+    qDeleteAll(fileList);
+    fileList = std::move(newFiles);
+    endResetModel();
 }
 
 QVariant FileModel::data(const QModelIndex &index, int role) const
 {
+    if (!index.isValid() || index.row() < 0 || index.row() >= fileList.size()) {
+        return QVariant();
+    }
     FileInfo *fi = fileList.at(index.row());
     if (role == NameRole) {
         return QVariant::fromValue(fi->name);
@@ -92,12 +101,10 @@ QString FileModel::getSearchPath()
 void FileModel::setSearchPath(QString path)
 {
     Q_UNUSED(path);
-    beginResetModel();
-    qDeleteAll(fileList);
-    fileList.clear();
-    endResetModel();
+    refresh();
+}
 
-    //Let's make this harbour compatible
-    //searchFiles(path);
+void FileModel::refresh()
+{
     searchFiles(getSearchPath());
 }

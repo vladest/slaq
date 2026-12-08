@@ -1,7 +1,9 @@
 #pragma once
 
-#include "QtQuick/private/qquicktextdocument_p.h"
+#include <QtQuick/private/qquicktextdocument_p.h>
 #include <QtQuick/private/qquicktext_p_p.h>
+#include <QtQuick/private/qquickpalette_p.h>
+#include <QtQuick/private/qsginternaltextnode_p.h>
 #include <QtQuickTemplates2/private/qquicklabel_p_p.h>
 
 #include <QtQml/qqml.h>
@@ -17,8 +19,6 @@
 #include "qplatformdefs.h"
 
 #include "slaqtext.h"
-
-class SlaqTextNode;
 
 class SlackTextPrivate
 {
@@ -88,7 +88,6 @@ public:
     qreal m_emojiWidth;
     qreal m_emojiHeight;
 
-    SlaqTextNode *textNode;
     SlackText* q_ptr { nullptr };
     MaskInputData *m_maskData;
     QImage frameImage;
@@ -128,30 +127,33 @@ public:
     bool hasPendingTripleClick() const {
         return !tripleClickTimer.hasExpired(QGuiApplication::styleHints()->mouseDoubleClickInterval());
     }
-    int positionAt(qreal x, qreal y, QTextLine::CursorPosition position);
-    int positionAt(const QPointF &point, QTextLine::CursorPosition position = QTextLine::CursorBetweenCharacters) {
+    int positionAt(qreal x, qreal y, QTextLine::CursorPosition position) const;
+    int positionAt(const QPointF &point, QTextLine::CursorPosition position = QTextLine::CursorBetweenCharacters) const {
         return positionAt(point.x(), point.y(), position);
     }
 
     void moveSelectionCursor(int pos, bool mark = false);
 
     bool allSelected() const {
-        Q_Q(const SlackText);
-        return !m_tp->extra->doc->toPlainText().isEmpty() && m_selstart == 0 && m_selend == (int)m_tp->extra->doc->toPlainText().length();
+        if (!m_tp->extra.isAllocated() || m_tp->extra->doc == nullptr || m_selstart != 0 || m_selend <= 0) {
+            return false;
+        }
+        const int len = m_tp->extra->doc->toPlainText().length();
+        return len > 0 && m_selend == len;
     }
     bool hasSelectedText() const {
-        Q_Q(const SlackText);
-        return m_tp->extra->doc != nullptr && !m_tp->extra->doc->toPlainText().isEmpty() && m_selend > m_selstart;
+        return m_selend > m_selstart && m_tp->extra.isAllocated() && m_tp->extra->doc != nullptr;
     }
 
     void setSelection(int start, int length);
     int end() const {
-        Q_Q(const SlackText);
+        if (!m_tp->extra.isAllocated() || m_tp->extra->doc == nullptr) {
+            return 0;
+        }
         return m_tp->extra->doc->toPlainText().length();
     }
 
     inline QString selectedText() const {
-        Q_Q(const SlackText);
         return hasSelectedText() ? m_tp->extra->doc->toPlainText().mid(m_selstart, m_selend - m_selstart) : QString();
     }
     QString textBeforeSelection() const {

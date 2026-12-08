@@ -1,10 +1,10 @@
-import QtQuick 2.11
-import QtQuick.Controls 2.4
+import QtQuick
+import QtQuick.Controls
 
 Page {
     id: page
 
-    property variant model
+    property var model
     property string teamId
 
     ProgressBar {

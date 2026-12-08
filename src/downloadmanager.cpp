@@ -1,4 +1,6 @@
 #include "downloadmanager.h"
+#include "slackconfig.h"
+#include "slacksecurity.h"
 #include <QDebug>
 
 DownloadManager::DownloadManager(QObject *parent)
@@ -6,11 +8,23 @@ DownloadManager::DownloadManager(QObject *parent)
 {
 }
 
+DownloadManager::~DownloadManager()
+{
+    if (currentDownload != nullptr) {
+        currentDownload->abort();
+        currentDownload->deleteLater();
+        currentDownload = nullptr;
+    }
+    if (output.isOpen()) {
+        output.close();
+    }
+    qDeleteAll(m_temporaryDownloads);
+    m_temporaryDownloads.clear();
+}
+
 void DownloadManager::append(const QUrl &url, const QString &where, const QString &token)
 {
-    if (downloadQueue.isEmpty()) {
-        QTimer::singleShot(0, this, SLOT(startNextDownload()));
-    }
+    const bool shouldStart = !m_downloading && downloadQueue.isEmpty();
 
     DownloadRequest dreq;
     dreq.what = url;
@@ -19,6 +33,11 @@ void DownloadManager::append(const QUrl &url, const QString &where, const QStrin
 
     downloadQueue.enqueue(dreq);
     ++totalCount;
+
+    if (shouldStart) {
+        m_downloading = true;
+        QTimer::singleShot(0, this, SLOT(startNextDownload()));
+    }
 }
 
 void DownloadManager::clearBuffer(const QUrl &url)
@@ -33,54 +52,68 @@ QByteArray DownloadManager::buffer(const QUrl &url)
 
 QString DownloadManager::saveFileName(const QUrl &url)
 {
-    QString path = url.path();
-    QFileInfo fi = QFileInfo(path);
-    QString basename = fi.fileName();
+    const QString path = url.isLocalFile() ? url.toLocalFile() : url.path();
+    const QFileInfo fi(path);
+    const QString dirPath = fi.absolutePath();
+    QString basename = SlackSecurity::sanitizeFilename(fi.fileName());
 
     if (basename.isEmpty()) {
         basename = QLatin1String("download");
     }
 
-    if (QFile::exists(basename)) {
+    QString fullPath = dirPath + QDir::separator() + basename;
+    if (QFile::exists(fullPath)) {
         // already exists, don't overwrite
         int i = 0;
-        basename += '.';
-        while (QFile::exists(basename + QString::number(i))) {
+        while (QFile::exists(fullPath + QLatin1Char('.') + QString::number(i))) {
             ++i;
         }
-
-        basename += QString::number(i);
+        fullPath += QLatin1Char('.') + QString::number(i);
     }
 
-
-    return fi.absolutePath() + QDir::separator() + basename;
+    return fullPath;
 }
 
 void DownloadManager::startNextDownload()
 {
     if (downloadQueue.isEmpty()) {
+        m_downloading = false;
         qDebug("%d/%d files downloaded successfully", downloadedCount, totalCount);
         emit allFinished();
         return;
     }
 
+    m_downloading = true;
     currentRequest = downloadQueue.dequeue();
+
+    if (!SlackSecurity::isAllowedAuthUrl(currentRequest.what)) {
+        qWarning() << "Blocked download to untrusted URL:" << currentRequest.what.scheme() << currentRequest.what.host();
+        emit finished(currentRequest.what, QString(), QNetworkReply::ContentAccessDenied);
+        startNextDownload();
+        return;
+    }
 
     if (currentRequest.where == "buffer") {
         m_downloadedBuffers[currentRequest.what] = QByteArray();
     } else if (currentRequest.where == "temp") {
         QTemporaryFile *tempFile = new QTemporaryFile();
-        if (tempFile == nullptr || !tempFile->open()) {
+        if (!tempFile->open()) {
             qWarning("Problem opening temporary save file for download '%s': %s",
                      currentRequest.what.toEncoded().constData(),
-                     qPrintable(output.errorString()));
-
+                     qPrintable(tempFile->errorString()));
+            delete tempFile;
             startNextDownload();
             return;                 // skip this download
         }
+        if (QTemporaryFile *oldTemp = m_temporaryDownloads.take(currentRequest.what)) {
+            delete oldTemp;
+        }
         m_temporaryDownloads[currentRequest.what] = tempFile;
     } else {
-        QString filename = saveFileName(currentRequest.where);
+        const QUrl targetUrl = currentRequest.where.startsWith(QLatin1String("file:"))
+                ? QUrl(currentRequest.where)
+                : QUrl::fromLocalFile(currentRequest.where);
+        QString filename = saveFileName(targetUrl);
         output.setFileName(filename);
         if (!output.open(QIODevice::WriteOnly)) {
             qWarning("Problem opening save file '%s' for download '%s': %s",
@@ -93,7 +126,8 @@ void DownloadManager::startNextDownload()
     }
 
     QNetworkRequest request(currentRequest.what);
-    request.setRawHeader(QString("Authorization").toUtf8(), QString("Bearer " + currentRequest.token).toUtf8());
+    const QString cookie = SlackConfig::instance()->sessionCookieForToken(currentRequest.token);
+    SlackSecurity::applySlackAuthHeaders(request, currentRequest.token, cookie);
     currentDownload = manager.get(request);
     connect(currentDownload, SIGNAL(downloadProgress(qint64,qint64)),
             SLOT(downloadProgress(qint64,qint64)));
@@ -103,13 +137,16 @@ void DownloadManager::startNextDownload()
             SLOT(downloadReadyRead()));
 
     // prepare the output
-    qDebug("Downloading %s...", currentRequest.what.toEncoded().constData());
+    qDebug() << "Downloading from" << currentRequest.what.host();
     downloadTime.start();
 }
 
 void DownloadManager::downloadProgress(qint64 bytesReceived, qint64 bytesTotal)
 {
-    emit downloaded(currentRequest.what, 1.0 / ((double)bytesTotal/(double)bytesReceived));
+    if (bytesTotal <= 0) {
+        return;
+    }
+    emit downloaded(currentRequest.what, static_cast<qreal>(bytesReceived) / static_cast<qreal>(bytesTotal));
 }
 
 void DownloadManager::downloadFinished()
@@ -148,6 +185,7 @@ void DownloadManager::downloadFinished()
     }
 
     currentDownload->deleteLater();
+    currentDownload = nullptr;
     startNextDownload();
 }
 

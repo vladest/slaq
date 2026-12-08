@@ -2,6 +2,7 @@
 #define REGEXPFILTER_H
 
 #include "rolefilter.h"
+#include <QRegularExpression>
 
 namespace qqsfpm {
 
@@ -13,13 +14,13 @@ class RegExpFilter : public RoleFilter {
 
 public:
     enum PatternSyntax {
-        RegExp = QRegExp::RegExp,
-        Wildcard = QRegExp::Wildcard,
-        FixedString = QRegExp::FixedString,
-        RegExp2 = QRegExp::RegExp2,
-        WildcardUnix = QRegExp::WildcardUnix,
-        W3CXmlSchema11 = QRegExp::W3CXmlSchema11 };
-    Q_ENUMS(PatternSyntax)
+        RegExp,
+        Wildcard,
+        FixedString,
+        RegExp2,
+        WildcardUnix,
+        W3CXmlSchema11 };
+    Q_ENUM(PatternSyntax)
 
     using RoleFilter::RoleFilter;
 
@@ -41,10 +42,12 @@ Q_SIGNALS:
     void caseSensitivityChanged();
 
 private:
-    QRegExp m_regExp;
-    Qt::CaseSensitivity m_caseSensitivity = m_regExp.caseSensitivity();
-    PatternSyntax m_syntax = static_cast<PatternSyntax>(m_regExp.patternSyntax());
-    QString m_pattern = m_regExp.pattern();
+    void updateRegExp();
+
+    QRegularExpression m_regExp;
+    Qt::CaseSensitivity m_caseSensitivity = Qt::CaseSensitive;
+    PatternSyntax m_syntax = RegExp;
+    QString m_pattern;
 };
 
 }

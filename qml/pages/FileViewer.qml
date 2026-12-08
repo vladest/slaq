@@ -1,30 +1,31 @@
-import QtQuick 2.11
-import QtQuick.Controls 2.4
-import Qt.labs.platform 1.0 as Platform
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Dialogs as QQDialogs
+import QtCore
 
 import ".."
 import "../components"
 
 Item {
-    property variant fileshare
+    property var fileshare
     width: fvColumn.implicitWidth
     height: fvColumn.implicitHeight
     property real expandedImageWidth: msgListView
 
-    Platform.FileDialog {
+    QQDialogs.FileDialog {
         id: fileSaveDialog
         title: "Please choose file name"
-        file: Platform.StandardPaths.writableLocation(Platform.StandardPaths.DownloadLocation) + "/" + fileshare.name
-        folder: Platform.StandardPaths.writableLocation(Platform.StandardPaths.DownloadLocation)
-        fileMode: Platform.FileDialog.SaveFile
+        selectedFile: StandardPaths.writableLocation(StandardPaths.DownloadLocation) + "/" + SlackClient.sanitizeFilename(fileshare.name)
+        currentFolder: StandardPaths.writableLocation(StandardPaths.DownloadLocation)
+        fileMode: QQDialogs.FileDialog.SaveFile
         onAccepted: {
             progressBar.value = 0
-            downloadManager.append(fileshare.url_private_download, file, SlackClient.teamToken(teamId))
+            downloadManager.append(fileshare.url_private_download, selectedFile, SlackClient.teamToken(teamId))
         }
     }
     Connections {
         target: downloadManager
-        onDownloaded: {
+        function onDownloaded(url, progress) {
             if (url === fileshare.url_private_download) {
                 progressBar.value = progress
             }
@@ -64,7 +65,7 @@ Item {
                 id: mouArea
                 anchors.fill: parent
                 hoverEnabled: true
-                z: loader.item.z + 100 //workaround since for Text item
+                z: loader.item != null ? loader.item.z + 100 : 100 //workaround since for Text item
                 onContainsMouseChanged: {
                     if (loader.item) {
                         loader.item.hovered(mouArea)
@@ -81,7 +82,7 @@ Item {
         ProgressBar {
             id: progressBar
             value: 0
-            width: loader.item.width
+            width: loader.item != null ? loader.item.width : 0
         }
     }
 

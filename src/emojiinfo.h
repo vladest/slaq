@@ -41,6 +41,7 @@ public:
     Q_DECLARE_FLAGS(ImagesExist, ImageExist)
 
     enum EmojiCategory {
+        EmojiCategorySmileys,
         EmojiCategoryPeople,
         EmojiCategoryNature,
         EmojiCategoryFoodAndDrink,

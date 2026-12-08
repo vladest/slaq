@@ -1,6 +1,6 @@
-import QtQuick 2.11
-import QtQuick.Controls 2.4
-import QtQuick.Controls.Material 2.4
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Controls.Material
 
 import ".."
 import "../components"
@@ -10,7 +10,7 @@ import com.iskrembilen 1.0
 ListView {
     id: listView
 
-    ScrollBar.vertical: ScrollBar { }
+    ScrollBar.vertical: ModernScrollBar { }
 
     function setIndex(ind) {
         currentIndex = ind
@@ -55,8 +55,10 @@ ListView {
                 width: listView.width
 
                 EmojiRoundButton {
-                    width: parent.height / 1.2
-                    height: parent.height / 1.2
+                    width: parent.height / 1.1
+                    height: parent.height / 1.1
+                    padding: 0
+                    iconPixelSize: 18
                     flat: true
                     Material.elevation: 0
                     anchors.verticalCenter: parent.verticalCenter
@@ -94,9 +96,6 @@ ListView {
         text: model.Name
         hoverEnabled: true
         highlighted: teamRoot.currentChannelId === model.Id
-        visible: model.IsOpen
-        enabled: visible
-        height: visible ? delegate.implicitHeight : 0
         spacing: Theme.paddingSmall
         icon.color: "transparent"
         icon.source: model.PresenceIcon
@@ -168,7 +167,7 @@ ListView {
 
         MouseArea {
             anchors.fill: parent
-            acceptedButtons: "RightButton"
+            acceptedButtons: Qt.RightButton
             onClicked: if (hasActions) { actionsMenu.popup() }
         }
 

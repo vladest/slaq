@@ -1,6 +1,6 @@
-import QtQuick 2.11
-import QtQuick.Controls 2.4
-import QtQuick.Dialogs 1.3 as DD
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Dialogs as DD
 
 DD.MessageDialog {
     id: dialog
@@ -8,12 +8,12 @@ DD.MessageDialog {
 
     property Connections conn: Connections {
         target: SlackClient
-        onError: {
+        function onError(err) {
             showError(err.domain, err.error_str, err.details, err.timeout)
         }
     }
 
-    standardButtons: DD.StandardButton.Ok
+    buttons: DD.MessageDialog.Ok
 
     property Timer timer: Timer {
         interval: dialog.timeout
@@ -28,7 +28,6 @@ DD.MessageDialog {
         open()
     }
 
-    icon: DD.StandardIcon.Warning
     onVisibleChanged: {
         if (visible && timeout > 0) {
             timer.start()

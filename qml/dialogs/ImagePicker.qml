@@ -21,9 +21,10 @@ along with Nome-Programma.  If not, see <http://www.gnu.org/licenses/>
 */
 
 
-import QtQuick 2.8
-import QtQuick.Controls 2.3
+import QtQuick
+import QtQuick.Controls
 import ".."
+import "../components"
 
 //Thanks to mitakuuluu for this page
 
@@ -31,12 +32,14 @@ import ".."
 GridView {
     id: view
     clip: true
+    ScrollBar.vertical: ModernScrollBar {}
 
     cellWidth: page.isPortrait ? (page.width / 4) : (page.width / 8)
     cellHeight: cellWidth
     cacheBuffer: cellHeight * 2
 
     model: fileModel
+    Component.onCompleted: fileModel.refresh()
 
     delegate: Item {
         width: view.cellWidth - 1

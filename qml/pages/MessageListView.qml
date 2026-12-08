@@ -1,6 +1,6 @@
-import QtQuick 2.12
-import QtQuick.Controls 2.12
-import QtQuick.Controls.Material 2.12
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Controls.Material
 import com.iskrembilen 1.0
 import ".."
 import "../components"
@@ -44,7 +44,7 @@ ListView {
 
     Connections {
         target: teamsSwipe
-        onCurrentIndexChanged: {
+        function onCurrentIndexChanged() {
             if (readTimer.running) {
                 readTimer.stop()
                 forceMarkLatest()
@@ -77,35 +77,40 @@ ListView {
     }
 
     function loadMessages() {
-        console.log("load messages start", channel.name, teamRoot.teamId, channelRoot.channel.type)
+        if (channelRoot.channel == null)
+            return
+        console.log("load messages start", channelRoot.channel.name, teamRoot.teamId, channelRoot.channel.type)
+        msgListView.model = teamRoot.slackClient.currentChatsModel().messages(channelRoot.channel.id)
+        inputEnabled = true
         SlackClient.loadMessages(teamRoot.teamId, channelRoot.channel.id)
     }
 
-    ScrollBar.vertical: ScrollBar {
+    ScrollBar.vertical: ModernScrollBar {
         id: sbar
-        policy: ScrollBar.AlwaysOn; minimumSize: 0.05
-        anchors.right: parent.right
-        //moved to left until https://codereview.qt-project.org/#/c/244603/ is merged
-        anchors.rightMargin: 10
+        policy: ScrollBar.AsNeeded
+        minimumSize: 0.08
+    }
 
-        contentItem: Rectangle {
-            implicitWidth: 6
-            implicitHeight: 100
-            radius: width / 2
-            color: sbar.pressed ? sbar.palette.dark : sbar.palette.mid
-        }
-        EmojiButton {
-            background: Item {}
-            width: parent.width
-            font.bold: true
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: -(height - contentItem.paintedHeight)/2
-            text: "⟱"
-            visible: !atBottom
-            onClicked: {
-                msgListView.positionViewAtIndex(0, ListView.Beginning)
-                markLatest()
-            }
+    RoundButton {
+        id: jumpToBottomBtn
+        z: 10
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.rightMargin: sbar.width + Theme.paddingMedium
+        anchors.bottomMargin: Theme.paddingMedium
+        width: 36
+        height: 36
+        padding: 0
+        text: "↓"
+        font.pixelSize: 18
+        font.bold: true
+        visible: !atBottom
+        ToolTip.visible: hovered
+        ToolTip.delay: 400
+        ToolTip.text: qsTr("Jump to latest messages")
+        onClicked: {
+            msgListView.positionViewAtIndex(0, ListView.Beginning)
+            markLatest()
         }
     }
 
@@ -123,16 +128,16 @@ ListView {
     Connections {
         target: SlackClient
         enabled: !isReplies
-        onLoadMessagesSuccess: {
-            console.log("load messages success", channel.name, teamId, teamRoot.teamId)
-            if (teamId === teamRoot.teamId) {
+        function onLoadMessagesSuccess(teamId, channelId) {
+            if (teamId === teamRoot.teamId && channelRoot.channel != null && channelId === channelRoot.channel.id) {
+                console.log("load messages success", channelRoot.channel.name, teamId, teamRoot.teamId)
                 msgListView.model = teamRoot.slackClient.currentChatsModel().messages(channelId)
                 inputEnabled = true
                 loadCompleted()
                 markLatest()
             }
         }
-        onLoadMessagesFail: {
+        function onLoadMessagesFail(teamId) {
             if (teamId === teamRoot.teamId) {
                 console.warn("Load messages fail")
                 loadCompleted()
@@ -147,13 +152,13 @@ ListView {
     }
 
     section {
-        property: "Time"
+        property: "DateString"
         criteria: ViewSection.FullString
         labelPositioning: ViewSection.CurrentLabelAtStart
         delegate: Label {
-            text: Qt.formatDate(section, "MMM dd, yyyy")
+            text: section
             width: msgListView.width - msgListView.ScrollBar.vertical.width
-            horizontalAlignment: "AlignHCenter"
+            horizontalAlignment: Text.AlignHCenter
         }
     }
 

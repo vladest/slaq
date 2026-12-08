@@ -37,13 +37,13 @@ class QQmlSortFilterProxyModel : public QSortFilterProxyModel,
 
 public:
     enum PatternSyntax {
-        RegExp = QRegExp::RegExp,
-        Wildcard = QRegExp::Wildcard,
-        FixedString = QRegExp::FixedString,
-        RegExp2 = QRegExp::RegExp2,
-        WildcardUnix = QRegExp::WildcardUnix,
-        W3CXmlSchema11 = QRegExp::W3CXmlSchema11 };
-    Q_ENUMS(PatternSyntax)
+        RegExp,
+        Wildcard,
+        FixedString,
+        RegExp2,
+        WildcardUnix,
+        W3CXmlSchema11 };
+    Q_ENUM(PatternSyntax)
 
     QQmlSortFilterProxyModel(QObject* parent = 0);
 
@@ -132,7 +132,11 @@ private:
     void onProxyRoleRemoved(ProxyRole *proxyRole) override;
     void onProxyRolesCleared() override;
 
+    void updateFilterRegularExpression();
+
     QString m_filterRoleName;
+    QString m_filterPattern;
+    PatternSyntax m_filterPatternSyntax = RegExp;
     QVariant m_filterValue;
     QString m_sortRoleName;
     bool m_ascendingSortOrder = true;

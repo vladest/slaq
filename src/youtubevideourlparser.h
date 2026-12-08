@@ -87,6 +87,7 @@ public:
     };
 
     explicit YoutubeVideoUrlParser(QObject *parent = nullptr);
+    ~YoutubeVideoUrlParser() override;
 
 public slots:
     void requestVideoUrl(const QString& videoId);

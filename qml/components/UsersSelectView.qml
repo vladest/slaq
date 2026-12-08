@@ -1,9 +1,9 @@
-import QtQuick 2.11
-import QtQuick.Controls 2.4
-import QtQuick.Controls.Material 2.4
-import QtQuick.Layouts 1.3
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Controls.Material
+import QtQuick.Layouts
 import com.iskrembilen 1.0
-import SortFilterProxyModel 0.2
+import SortFilterProxyModel 0.2 as SFPM
 
 import ".."
 
@@ -18,38 +18,34 @@ ColumnLayout {
         proxyModel.filters = filter
     }
 
-    // invalidate filetr
-    Connections {
-        target: chatSelect.searchInput
-        onTextChanged: {
-            filter.enabled = false
-            filter.enabled = true
-        }
-    }
-
-    SortFilterProxyModel {
+    SFPM.SortFilterProxyModel {
         id: proxyModel
     }
 
-    property var userSorter: ExpressionSorter {
-        expression: { return modelLeft.UserObject.username < modelRight.UserObject.username; }
+    property var userSorter: SFPM.StringSorter {
+        roleName: "UserName"
+        caseSensitivity: Qt.CaseInsensitive
         ascendingOrder: true
     }
-    property var fullNameSorter: ExpressionSorter {
-        expression: { return modelLeft.UserObject.fullName < modelRight.UserObject.fullName; }
+    property var fullNameSorter: SFPM.StringSorter {
+        roleName: "FullName"
+        caseSensitivity: Qt.CaseInsensitive
         ascendingOrder: true
     }
 
-    property var filter: AllOf {
-        ExpressionFilter {
-            expression: {
-                if (chatSelect.searchInput.text.length <= 0) {
-                    return true
-                } else {
-                    return (model.UserObject.fullName.indexOf(chatSelect.searchInput.text) >=0 ||
-                            model.UserObject.username.indexOf(chatSelect.searchInput.text) >=0)
-                }
-            }
+    property var filter: SFPM.AnyOf {
+        enabled: chatSelect.searchInput.text.length > 0
+        SFPM.RegExpFilter {
+            roleName: "FullName"
+            pattern: chatSelect.searchInput.text
+            syntax: SFPM.RegExpFilter.FixedString
+            caseSensitivity: Qt.CaseInsensitive
+        }
+        SFPM.RegExpFilter {
+            roleName: "UserName"
+            pattern: chatSelect.searchInput.text
+            syntax: SFPM.RegExpFilter.FixedString
+            caseSensitivity: Qt.CaseInsensitive
         }
     }
 
@@ -115,7 +111,7 @@ ColumnLayout {
         Layout.fillHeight: true
 
         property bool channelAddMode: false
-        ScrollBar.vertical: ScrollBar { }
+        ScrollBar.vertical: ModernScrollBar { }
 
         interactive: true
         clip: true
@@ -142,7 +138,7 @@ ColumnLayout {
             spacing: Theme.paddingMedium
             padding: delegate.height/2 + Theme.paddingMedium
             icon.color: "transparent"
-            icon.source: "image://emoji/slack/" + UserObject.avatarUrl
+            icon.source: UserObject != null && UserObject.avatarUrl.toString().length > 0 ? "image://emoji/slack/" + UserObject.avatarUrl : ""
             width: usersListView.width
             Image {
                 id: image

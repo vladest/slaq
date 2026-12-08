@@ -35,7 +35,8 @@ public:
         MessagesModel,
         Presence,
         PresenceIcon,
-        Section
+        Section,
+        LastUpdated
     };
 
     enum ChatType {
@@ -48,6 +49,7 @@ public:
 
 
     ChatsModel(const QString& selfId, QObject *parent = nullptr, UsersModel *networkUsers = nullptr);
+    ~ChatsModel() override;
 
     int rowCount(const QModelIndex &/*parent*/ = QModelIndex()) const override { return m_chats.count(); }
     QVariant data(const QModelIndex &index, int role) const override;
@@ -67,7 +69,9 @@ public:
     Chat* chat(const QString &id);
     Chat* chat(int row);
     Chat* generalChat();
-    void chatChanged(Chat* chat);
+    void chatChanged(Chat* chat, bool resort = false);
+    void sortChats();
+    void touchChat(const QString &channelId, quint64 ts);
     //only for IM aka Conversations chats
     void setPresence(const QStringList &users, const QString& presence, const QDateTime& snoozeEnds = QDateTime(), bool force = false);
     void increaseUnreadsInNull(const QString &channelId, bool personal);
@@ -81,10 +85,12 @@ public slots:
     void onUsersDataChanged(const QModelIndex &topLeft, const QModelIndex &bottomRight, const QVector<int> &roles = QVector<int>());
 private:
     QString getSectionName(Chat *chat) const;
+    void rebuildRowIndex();
 
 private:
     QMap<QString, Chat*> m_chats;
     QStringList m_chatIds;
+    QHash<QString, int> m_rowById;
     UsersModel *m_networkUsers;
     QString m_selfId; // its you
     QMap<QString, int> m_unreadNullChats; //keep unreads for still not created chats
@@ -124,7 +130,8 @@ public:
     QString readableName;
     QString topic;
     QString purpose;
-    quint64 creationDate;
+    quint64 creationDate { 0 };
+    quint64 lastUpdated { 0 };
     bool isOpen = false;
     bool isPrivate = false;
     bool isGeneral = false;

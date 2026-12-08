@@ -1,37 +1,51 @@
-import QtQuick 2.11
-import QtQuick.Controls 2.4
+import QtQuick
+import QtQuick.Controls
 import SlaqQmlModels 1.0
 import ".."
 
 Grid {
     id: grid
     columns: 10
-    rows: rep.count/columns + 1
+    rows: Math.ceil(rep.count / columns)
     spacing: 0
     property alias model: rep.model
+    readonly property int count: rep.count
+
+    signal emojiHovered(string shortName, string name)
+    signal emojiActivated(var einfo)
+
     Repeater {
         id: rep
         delegate: Rectangle {
-            property EmojiInfo einfo: model.modelData != undefined ? model.modelData : rep.model.get(index)
+            id: itemRect
+            readonly property var einfo: model.modelData !== undefined ? model.modelData : rep.model.get(index)
+            readonly property bool isCustom: einfo != null && (einfo.imagesExist & EmojiInfo.ImageSlackTeam) !== 0
+            readonly property string primaryShortName: (einfo != null && einfo.shortNames && einfo.shortNames.length > 0)
+                                                       ? einfo.shortNames[0] : ""
             width: Theme.headerSize
             height: Theme.headerSize
-            color: mouseArea.containsMouse ? "#bbbbbb" : "transparent"
-            radius: 2
+            color: mouseArea.containsMouse ? palette.midlight : "transparent"
+            radius: 4
+
             Image {
                 anchors.fill: parent
-                anchors.margins: 2
-                visible: !ImagesCache.isUnicode || (einfo.imagesExist & EmojiInfo.ImageSlackTeam)
+                anchors.margins: 3
+                visible: itemRect.isCustom
+                asynchronous: true
                 smooth: true
-                cache: false
-                source: "image://emoji/" + einfo.shortNames[0]//(model.modelData != undefined ? model.modelData.shortNames[0] : model.shortNames[0])
+                cache: true
+                sourceSize: Qt.size(Theme.headerSize, Theme.headerSize)
+                fillMode: Image.PreserveAspectFit
+                source: itemRect.isCustom && itemRect.primaryShortName.length > 0
+                        ? "image://emoji/" + itemRect.primaryShortName : ""
             }
 
             Label {
-                visible: ImagesCache.isUnicode && !(einfo.imagesExist & EmojiInfo.ImageSlackTeam)
+                visible: !itemRect.isCustom
                 anchors.fill: parent
-                text: einfo.unified
-                font.family: "Twitter Color Emoji"
-                font.pixelSize: Theme.headerSize - 2
+                text: itemRect.einfo != null ? itemRect.einfo.unified : ""
+                font.family: ImagesCache.emojiFontFamily
+                font.pixelSize: Theme.headerSize - 6
                 renderType: Text.QtRendering
                 verticalAlignment: Text.AlignVCenter
                 horizontalAlignment: Text.AlignHCenter
@@ -41,18 +55,15 @@ Grid {
                 id: mouseArea
                 anchors.fill: parent
                 hoverEnabled: true
-                onHoveredChanged: {
-                    toolTip.text = einfo.shortNames[0]
-                    toolTip.x = mapToItem(emojiPage, x, y).x - toolTip.width/2 + mouseArea.width/2
-                    toolTip.y = mapToItem(emojiPage, x, y).y - toolTip.height - Theme.paddingSmall
-                    toolTip.visible = containsMouse
+                onEntered: {
+                    grid.emojiHovered(itemRect.primaryShortName,
+                                      itemRect.einfo != null ? itemRect.einfo.name : "")
                 }
-
+                onExited: {
+                    grid.emojiHovered("", "")
+                }
                 onClicked: {
-                    emojiSelected(einfo.unified !== "" ?
-                                      einfo.unified : einfo.shortNames[0])
-                    ImagesCache.addLastUsedEmoji(SlackClient.lastTeam, einfo.shortNames[0])
-                    emojiPopup.close()
+                    grid.emojiActivated(itemRect.einfo)
                 }
             }
         }

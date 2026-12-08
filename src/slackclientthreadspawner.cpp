@@ -1,20 +1,11 @@
 #include <QtMultimedia/QMediaPlayer>
-#include <QtMultimedia/QMediaContent>
+#include <QDesktopServices>
 
 #include "slackclientthreadspawner.h"
+#include "slacksecurity.h"
 #include "teaminfo.h"
 #include "searchmessagesmodel.h"
 #include "debugblock.h"
-
-#include "qgumbodocument.h"
-#include <qgumbonode.h>
-#include <qgumboattribute.h>
-
-const QString apiTokenString   = "api_token: \"";
-const QString logOutURLString  = "boot_data.logout_url = \"";
-const QString versionTSstring  = "version_ts: \"";
-const QString versionUIDstring = "version_uid: \"";
-const QString teamIDstring = "team_id: '";
 
 SlackClientThreadSpawner::SlackClientThreadSpawner(QObject *parent) :
     QThread(parent)
@@ -24,13 +15,31 @@ SlackClientThreadSpawner::SlackClientThreadSpawner(QObject *parent) :
     m_buildTime.setDate(QDate::fromString(QString(__DATE__).simplified(), "MMM d yyyy"));
     m_buildTime.setTime(QTime::fromString(QString(__TIME__), "hh:mm:ss"));
     m_fileTypesResDir = QDir(":/icons/filetypes/");
+    for (const QFileInfo &ftFile : m_fileTypesResDir.entryInfoList(QDir::Files)) {
+        m_fileTypesCache.insert(ftFile.baseName().toLower(),
+                                QStringLiteral("qrc:/icons/filetypes/") + ftFile.fileName());
+    }
+    m_oauthManager = new SlackOAuthManager(&m_qnam, this);
+    connect(m_oauthManager, &SlackOAuthManager::authenticated,
+            this, &SlackClientThreadSpawner::onOAuthAuthenticated);
+    connect(m_oauthManager, &SlackOAuthManager::authenticationFailed,
+            this, [this](const QString &title, const QString &message, const QString &details) {
+        showError(title, message, details);
+        emit accessTokenFail(QString());
+    });
     qDebug() << "build time" << m_buildTime;
 }
 
-SlackClientThreadSpawner::~SlackClientThreadSpawner() {}
+SlackClientThreadSpawner::~SlackClientThreadSpawner()
+{
+    if (isRunning()) {
+        quit();
+        wait(3000);
+    }
+}
 
 SlackTeamClient *SlackClientThreadSpawner::slackClient(const QString &teamId) {
-    //qDebug() << "slackClient" << teamId << m_knownTeams.value(teamId);
+    QMutexLocker lock(&m_teamsMutex);
     return m_knownTeams.value(teamId, nullptr);
 }
 
@@ -63,14 +72,11 @@ ChatsModel *SlackClientThreadSpawner::chatsModel(const QString &teamId)
 
 SlackTeamClient::ClientStatus SlackClientThreadSpawner::slackClientStatus(const QString &teamId)
 {
-    SlackTeamClient::ClientStatus retVal;
     SlackTeamClient* _slackClient = slackClient(teamId);
     if (_slackClient == nullptr) {
         return SlackTeamClient::UNDEFINED;
     }
-    QMetaObject::invokeMethod(_slackClient, "getStatus", Qt::BlockingQueuedConnection,
-                              Q_RETURN_ARG(SlackTeamClient::ClientStatus, retVal));
-    return retVal;
+    return _slackClient->getStatus();
 }
 
 QQmlObjectListModel<TeamInfo> *SlackClientThreadSpawner::teamsModel()
@@ -143,16 +149,11 @@ void SlackClientThreadSpawner::searchMessages(const QString &teamId, const QStri
 
 QStringList SlackClientThreadSpawner::getNickSuggestions(const QString& teamId, const QString &currentText, const int cursorPosition)
 {
-    QStringList retVal;
     SlackTeamClient* _slackClient = slackClient(teamId);
     if (_slackClient == nullptr) {
-        return retVal;
+        return {};
     }
-    QMetaObject::invokeMethod(_slackClient, "getNickSuggestions", Qt::BlockingQueuedConnection,
-                              Q_RETURN_ARG(QStringList, retVal),
-                              Q_ARG(QString, currentText),
-                              Q_ARG(int, cursorPosition));
-    return retVal;
+    return _slackClient->getNickSuggestions(currentText, cursorPosition);
 }
 
 void SlackClientThreadSpawner::loadMessages(const QString& teamId, const QString &channelId)
@@ -163,6 +164,15 @@ void SlackClientThreadSpawner::loadMessages(const QString& teamId, const QString
     }
     QMetaObject::invokeMethod(_slackClient, "loadMessages", Qt::QueuedConnection,
                               Q_ARG(QString, channelId));
+}
+
+void SlackClientThreadSpawner::loadBrowseableChannels(const QString &teamId)
+{
+    SlackTeamClient* _slackClient = slackClient(teamId);
+    if (_slackClient == nullptr) {
+        return;
+    }
+    QMetaObject::invokeMethod(_slackClient, "loadBrowseableChannels", Qt::QueuedConnection);
 }
 
 bool SlackClientThreadSpawner::isDevice() const
@@ -176,27 +186,20 @@ bool SlackClientThreadSpawner::isDevice() const
 
 QString SlackClientThreadSpawner::lastChannel(const QString& teamId)
 {
-    QString retVal;
     SlackTeamClient* _slackClient = slackClient(teamId);
     if (_slackClient == nullptr) {
-        return retVal;
+        return {};
     }
-    QMetaObject::invokeMethod(_slackClient, "lastChannel", Qt::BlockingQueuedConnection,
-                              Q_RETURN_ARG(QString, retVal));
-    return retVal;
+    return _slackClient->lastChannel();
 }
 
 QString SlackClientThreadSpawner::userName(const QString& teamId, const QString &userId)
 {
-    QString retVal;
     SlackTeamClient* _slackClient = slackClient(teamId);
     if (_slackClient == nullptr) {
-        return retVal;
+        return {};
     }
-    QMetaObject::invokeMethod(_slackClient, "userName", Qt::BlockingQueuedConnection,
-                              Q_RETURN_ARG(QString, retVal),
-                              Q_ARG(QString, userId));
-    return retVal;
+    return _slackClient->userName(userId);
 }
 
 bool SlackClientThreadSpawner::handleAccessTokenReply(const QJsonObject &bootData)
@@ -233,7 +236,7 @@ bool SlackClientThreadSpawner::handleAccessTokenReply(const QJsonObject &bootDat
         return false;
     }
 
-    qDebug() << "Access token success" << _accessToken << _userId << _teamId << _teamName;
+    qDebug() << "Access token success" << _userId << _teamId << _teamName;
 
     setLastTeam(_teamId);
     QMetaObject::invokeMethod(m_threadExecutor, "connectToTeam", Qt::QueuedConnection,
@@ -307,15 +310,11 @@ void SlackClientThreadSpawner::leaveGroup(const QString& teamId, const QString &
 
 QString SlackClientThreadSpawner::getChannelName(const QString &teamId, const QString &channelId)
 {
-    QString retVal;
     SlackTeamClient* _slackClient = slackClient(teamId);
     if (_slackClient == nullptr) {
-        return retVal;
+        return {};
     }
-    QMetaObject::invokeMethod(_slackClient, "getChannelName", Qt::BlockingQueuedConnection,
-                              Q_RETURN_ARG(QString, retVal),
-                              Q_ARG(QString, channelId));
-    return retVal;
+    return _slackClient->getChannelName(channelId);
 }
 
 Chat* SlackClientThreadSpawner::getChannel(const QString &teamId, const QString &channelId)
@@ -346,18 +345,22 @@ void SlackClientThreadSpawner::dumpChannel(const QString &teamId, const QString 
 QString SlackClientThreadSpawner::resourceForFileType(const QString &fileType, const QString& fileName)
 {
     QString _lowerFt = fileType.toLower();
-    QFileInfo fi(fileName);
-    //workaround for text type
-    if (_lowerFt == QStringLiteral("text"))
+    if (_lowerFt == QStringLiteral("text")) {
         _lowerFt = QStringLiteral("txt");
+    }
 
-    for (const QFileInfo& ftFile: m_fileTypesResDir.entryInfoList()) {
-        //qDebug() << "checking" << ftFile.baseName() << _lowerFt << fi.suffix();
-        if (ftFile.baseName() == _lowerFt || ftFile.baseName() == fi.suffix()) {
-            return QStringLiteral("qrc:/icons/filetypes/") + ftFile.fileName();
+    auto it = m_fileTypesCache.constFind(_lowerFt);
+    if (it != m_fileTypesCache.constEnd()) {
+        return it.value();
+    }
+
+    const QString suffix = QFileInfo(fileName).suffix().toLower();
+    if (!suffix.isEmpty()) {
+        it = m_fileTypesCache.constFind(suffix);
+        if (it != m_fileTypesCache.constEnd()) {
+            return it.value();
         }
     }
-    qDebug() << "not found file for type" << fileType << "file name" << fileName << fi.suffix();
     return QStringLiteral("qrc:/icons/filetypes/blank.svg");
 }
 
@@ -366,275 +369,82 @@ QString SlackClientThreadSpawner::version() const
     return qApp->applicationVersion();
 }
 
-static QByteArray extractBootData(const QByteArray& data) {
-    // get the index of the search value
-    const QByteArray search = QByteArrayLiteral("var boot_data = ");
-    int i = data.indexOf(search);
-    if (i < 0) {
-        qWarning() << "boot data not found";
-        return "";
-    }
-
-    // b is the index of the beginning of the value we want
-    int b = i + search.length();
-
-    // get the index of the next double quote character, starting from b
-    int ii = data.indexOf(QByteArrayLiteral("};"), b);
-    if (ii < 0) {
-        qWarning() << "did not find terminating byte in boot data";
-        return "";
-    }
-
-    return data.mid(b, ii - b + 1);
-}
-
-static QString parseInlineJsValue(const QByteArray& data, const QString& search, QChar end) {
-    // get the index of the search value
-    int i = data.indexOf(search);
-    if (i < 0) {
-        qWarning() << search << "not found";
-        return "";
-    }
-
-    // b is the index of the beginning of the value we want
-    int b = i + search.length();
-
-    // get the index of the next double quote character, starting from b
-    int ii = data.indexOf(end, b);
-    if (ii < 0) {
-        qWarning() << "did not find terminating byte in input" << end;
-        return "";
-    }
-
-    return data.mid(b, ii - b);
-}
-
-void SlackClientThreadSpawner::getSessionDetails(const QString &url) {
-    //now get session details
-    QNetworkRequest request(url);
-    request.setAttribute(QNetworkRequest::FollowRedirectsAttribute, false);
-    request.setHeader(QNetworkRequest::UserAgentHeader, "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.11; rv:60.0) Gecko/20100101 Firefox/60.0");
-    QNetworkReply * sessionDetailsReply = m_qnam.get(request);
-    connect(sessionDetailsReply, &QNetworkReply::finished, [this, sessionDetailsReply]() {
-        int httpCode = sessionDetailsReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        const QByteArray& data = sessionDetailsReply->readAll();
-        //        qDebug() << "session details:" << data;
-        //        qDebug() << "session details http code 2:" << httpCode;
-        if (data.size() <= apiTokenString.size()) {
-            showError("Slack login error", "Session data error",
-                      "Input data too short to contain valid data");
-            return;
-        }
-#if 0
-        {
-            QFile f(_teamId + "_boot.json");
-            f.open(QFile::WriteOnly);
-            f.write(QJsonDocument(bootData).toJson());
-            f.close();
-        }
-#endif
-        QString apiToken;
-        QString versionTS;
-        QString versionUID;
-        QString teamID;
-        QString logoutURL;
-
-        const QByteArray& boot_data = extractBootData(data);
-        //qDebug() << "session boot data:" << boot_data;
-        if (boot_data.size() <= 0) {
-            // look for the api_token value within the response body buffer
-            apiToken = parseInlineJsValue(data, apiTokenString, '"');
-            if (apiToken.isEmpty()) {
-                showError("Slack login error", "Session data error",
-                          "Unable to find api token in response");
-                return;
-            }
-
-            // look for the version_ts value within the response body buffer
-            versionTS = parseInlineJsValue(data, versionTSstring, '"');
-            if (versionTS.isEmpty()) {
-                qWarning() << "unable to find version_ts in response";
-            }
-
-            // look for the version_uid value within the response body buffer
-            versionUID = parseInlineJsValue(data, versionUIDstring, '"');
-            if (versionUID.isEmpty()) {
-                qWarning() << "unable to find version_uid in response";
-            }
-
-            teamID = parseInlineJsValue(data, teamIDstring, '\'');
-            if (teamID.isEmpty()) {
-                showError("Slack login error", "Session data error",
-                          "Unable to find team id in response");
-                return;
-            }
-
-            // get the logoutURL value; while noting its format is different than those above
-            // because of this format difference we also need to do some later string formatting
-            logoutURL = parseInlineJsValue(data, logOutURLString, ';');
-            logoutURL = logoutURL.remove("+").remove("'").remove('"').replace("\\/", "/");
-            if (logoutURL.isEmpty()) {
-                qWarning() << "unable to find boot_data.logout_url in response";
-            }
-        } else {
-            QJsonDocument jdoc = QJsonDocument::fromJson(boot_data);
-            if (!jdoc.isNull()) {
-                const QJsonObject& bdObj = jdoc.object();
-                versionUID = bdObj.value("version_uid").toString();
-                versionTS = QString("%1").arg(bdObj.value("version_ts").toInt());
-                apiToken = bdObj.value("api_token").toString();
-                teamID = bdObj.value("team_id").toString();
-            } else {
-                qWarning() << "Error parsing boot data";
-            }
-        }
-        qDebug() << "got slack api details" << teamID << apiToken << "\n" << versionTS << "\n" << versionUID << "\n" << logoutURL;
-        delete sessionDetailsReply;
-        // check if the team already connected
-        if (m_knownTeams.value(teamID) != nullptr) {
-            showError("Slack login error", "Team already connected!");
-        } else {
-            setLastTeam(teamID);
-            QMetaObject::invokeMethod(this->m_threadExecutor, "connectToTeam", Qt::QueuedConnection,
-                                      Q_ARG(QString, teamID),
-                                      Q_ARG(QString, apiToken));
-            emit accessTokenSuccess("", teamID, "");
-        }
-    });
-
-}
-void SlackClientThreadSpawner::loginAttempt(const QString &email, const QString &password,
-                                            const QString &teamName)
+bool SlackClientThreadSpawner::openExternalUrl(const QString &url) const
 {
-    //getting login details
-    QString _url = QString("https://%1.slack.com").arg(teamName);
-    QNetworkRequest req(_url);
-    req.setAttribute(QNetworkRequest::FollowRedirectsAttribute, false);
-    req.setHeader(QNetworkRequest::UserAgentHeader, "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.11; rv:60.0) Gecko/20100101 Firefox/60.0");
+    const QUrl parsed(url);
+    if (!SlackSecurity::isSafeExternalUrl(parsed)) {
+        qWarning() << "Blocked opening external URL with disallowed scheme:" << parsed.scheme();
+        return false;
+    }
+    return QDesktopServices::openUrl(parsed);
+}
 
-    QNetworkReply* reply = m_qnam.get(req);
-    //qDebug() << "sending get to" << req.url() << _url;
-    connect(reply, &QNetworkReply::finished, [this, reply, email, password, _url]() {
-        int httpCode = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        qDebug() << "http error:" << reply->errorString();
-        qDebug() << "http code:" << httpCode;
-        if (httpCode == 302) {
-            QUrl redirUrl = reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl();
-            if (redirUrl.toString().contains("/messages")) {
-                this->getSessionDetails(_url + redirUrl.toString());
-                //already logged in
-            }
-        } else if (httpCode == 200) { //not yet logged in
-            QString crumb;
-            QString signin;
-            QString redir;
-            QGumboDocument htmlDoc = QGumboDocument::parse(reply->readAll());
-            const auto& root = htmlDoc.rootNode();
-            const auto& nodes = root.getElementsByTagName(HtmlTag::INPUT);
-            for (const auto& node: nodes) {
-                //qDebug() << node.tagName() << node.getAttribute("crumb") << node.childNodes().size();
-                bool isCrumb = false;
-                bool isSignin = false;
-                bool isRedir = false;
-                for (const auto& attr: node.allAttributes()) {
-                    //qDebug() << attr.name() << attr.value();
-                    if (attr.name() == "name" && attr.value() == "crumb") {
-                        isCrumb = true;
-                    }
-                    if (attr.name() == "name" && attr.value() == "signin") {
-                        isSignin = true;
-                    }
-                    if (attr.name() == "name" && attr.value() == "redir") {
-                        isRedir = true;
-                    }
-                    if (isCrumb && crumb.isEmpty() && attr.name() == "value") {
-                        crumb = attr.value();
-                    }
-                    if (isSignin && signin.isEmpty() && attr.name() == "value") {
-                        signin = attr.value();
-                    }
-                    if (isRedir && redir.isEmpty() && attr.name() == "value") {
-                        redir = attr.value();
-                    }
-                }
-            }
-            //qDebug() << "found crumb" << crumb << signin << redir;
-            delete reply;
+QString SlackClientThreadSpawner::sanitizeFilename(const QString &name) const
+{
+    return SlackSecurity::sanitizeFilename(name);
+}
 
-            if (!crumb.isEmpty() && !signin.isEmpty()) {
-                //login
-                QUrlQuery query;
-                query.addQueryItem(QStringLiteral("crumb"), crumb);
-                query.addQueryItem(QStringLiteral("email"), email);
-                query.addQueryItem(QStringLiteral("password"), password);
-                query.addQueryItem(QStringLiteral("redir"), redir);
-                query.addQueryItem(QStringLiteral("signin"), signin);
+void SlackClientThreadSpawner::startOAuthLogin(const QString &workspaceDomain)
+{
+    if (m_oauthManager) {
+        m_oauthManager->startSignIn(workspaceDomain);
+    }
+}
 
-                QUrl params;
-                params.setQuery(query);
-                // replace '+' manually, since QUrl does not replacing it
-                QByteArray body = params.toEncoded().replace('+', "%2B");
-                body.remove(0, 1);
+void SlackClientThreadSpawner::signInWithSessionToken(const QString &token,
+                                                      const QString &sessionCookie,
+                                                      const QString &workspaceDomain)
+{
+    if (m_oauthManager) {
+        m_oauthManager->signInWithSessionToken(token, sessionCookie, workspaceDomain);
+    }
+}
 
-                QUrl url(_url);
-                QNetworkRequest request(url);
-                request.setAttribute(QNetworkRequest::FollowRedirectsAttribute, false);
-                request.setHeader(QNetworkRequest::UserAgentHeader, "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.11; rv:60.0) Gecko/20100101 Firefox/60.0");
-                request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
-                request.setHeader(QNetworkRequest::ContentLengthHeader, body.length());
+void SlackClientThreadSpawner::cancelOAuthLogin()
+{
+    if (m_oauthManager) {
+        m_oauthManager->cancelSignIn();
+    }
+}
 
-                // qDebug() << "POST" << url.toString() << body;
-                QNetworkReply * loginReply = m_qnam.post(request, body);
-                connect(loginReply, &QNetworkReply::finished, [this, loginReply, _url]() {
-                    int httpCode = loginReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-                    QUrl redirUrl = loginReply->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl();
-                    const QByteArray& data = loginReply->readAll();
-                    delete loginReply;
-                    if (httpCode == 200 && data.contains("Sorry, you entered an incorrect email address or password.")) {
-                        //login error. wrong credentials
-                        qWarning() << "login error";
-                        this->showError("Slack login error", "Invalid credentials");
-                    } else if (httpCode == 302) {
-                        //got smthg like: https://slack.com/checkcookie?redir=https%3A%2F%2Fqtmob.slack.com%2F
-                        QNetworkRequest request(redirUrl);
-                        request.setAttribute(QNetworkRequest::FollowRedirectsAttribute, false);
-                        request.setHeader(QNetworkRequest::UserAgentHeader, "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.11; rv:60.0) Gecko/20100101 Firefox/60.0");
-                        QNetworkReply * loginReply1 = m_qnam.get(request);
-                        connect(loginReply1, &QNetworkReply::finished, [this, loginReply1, _url]() {
-                            int httpCode = loginReply1->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-                            QUrl redirUrl = loginReply1->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl();
-                            delete loginReply1;
-                            if (httpCode == 302) {
-                                //now check if we redirected to /messages
-                                QNetworkRequest request(redirUrl);
-                                request.setAttribute(QNetworkRequest::FollowRedirectsAttribute, false);
-                                request.setHeader(QNetworkRequest::UserAgentHeader, "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.11; rv:60.0) Gecko/20100101 Firefox/60.0");
-                                QNetworkReply * loginReply2 = m_qnam.get(request);
-                                connect(loginReply2, &QNetworkReply::finished, [this, loginReply2, _url]() {
-                                    int httpCode = loginReply2->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-                                    QUrl redirUrl = loginReply2->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl();
-                                    delete loginReply2;
-                                    if (httpCode == 302) {
-                                        this->getSessionDetails(_url + redirUrl.toString());
-                                    } else {
-                                        this->showError("Slack login error", "Undefined error");
-                                    }
-                                });
-                            } else {
-                                this->showError("Slack login error", "Undefined error");
-                            }
-                        });
-                    } else {
-                        this->showError("Slack login error", QString("Cant access slack.com. response code: %1").arg(httpCode));
-                    }
-                });
-            } else {
-                this->showError("Slack login error", "Cant retreive login info. Check team name");
-            }
-        } else {
-            this->showError("Slack login error", "Cant retreive login info. Check team name");
-        }
-    });
+bool SlackClientThreadSpawner::handleOAuthRedirectUrl(const QUrl &url)
+{
+    return m_oauthManager ? m_oauthManager->handleRedirectUrl(url) : false;
+}
+
+void SlackClientThreadSpawner::onOAuthAuthenticated(const QString &userId,
+                                                    const QString &teamId,
+                                                    const QString &teamName,
+                                                    const QString &accessToken,
+                                                    const QString &sessionCookie,
+                                                    const QString &refreshToken,
+                                                    const QDateTime &expiresAt)
+{
+    if (slackClient(teamId) != nullptr) {
+        showError(QStringLiteral("Slack login error"), QStringLiteral("Team already connected!"));
+        return;
+    }
+
+    if (!refreshToken.isEmpty() || expiresAt.isValid() || !teamName.isEmpty() || !sessionCookie.isEmpty()) {
+        QSettings settings;
+        settings.beginGroup(teamId);
+        if (!refreshToken.isEmpty())
+            settings.setValue(QStringLiteral("refreshToken"), refreshToken);
+        if (expiresAt.isValid())
+            settings.setValue(QStringLiteral("tokenExpiresAt"), expiresAt);
+        if (!teamName.isEmpty())
+            settings.setValue(QStringLiteral("name"), teamName);
+        if (!sessionCookie.isEmpty())
+            settings.setValue(QStringLiteral("cookie"), sessionCookie);
+        settings.endGroup();
+    }
+
+    setLastTeam(teamId);
+    QMetaObject::invokeMethod(this->m_threadExecutor, "connectToTeam", Qt::QueuedConnection,
+                              Q_ARG(QString, teamId),
+                              Q_ARG(QString, accessToken),
+                              Q_ARG(QString, sessionCookie));
+    emit accessTokenSuccess(userId, teamId, teamName);
 }
 
 int SlackClientThreadSpawner::getTotalUnread(const QString &teamId, ChatsModel::ChatType type, bool personal)
@@ -777,6 +587,9 @@ void SlackClientThreadSpawner::onMessageReceived(Message *message)
     }
 
     Chat* chat = _chatsModel->chat(message->channel_id);
+    if (chat != nullptr && message->time > 0) {
+        _chatsModel->touchChat(chat->id, message->time);
+    }
 
     //qDebug() << "message" << message->text << checkForPersonal(message->text, _slackClient->teamInfo()->selfUser());
     if (chat != nullptr && !chat->id.isEmpty() && message->time > chat->lastRead()) {
@@ -819,11 +632,13 @@ void SlackClientThreadSpawner::onMessagesReceived(const QString& channelId, cons
 
     if (_chatsModel == nullptr) {
         qWarning() << "No chats";
+        qDeleteAll(messages);
         return;
     }
     MessageListModel *messagesModel = _chatsModel->messages(channelId);
     if (messagesModel == nullptr) {
         qWarning() << "No messages in chat" << channelId;
+        qDeleteAll(messages);
         return;
     }
     Chat* _chat = _chatsModel->chat(channelId);
@@ -834,6 +649,17 @@ void SlackClientThreadSpawner::onMessagesReceived(const QString& channelId, cons
     }
 
     messagesModel->addMessages(messages, hasMore, threadTs);
+    if (threadTs.isEmpty()) {
+        quint64 newestTs = 0;
+        for (const Message *m : messages) {
+            if (m != nullptr && m->time > newestTs) {
+                newestTs = m->time;
+            }
+        }
+        if (newestTs > 0) {
+            _chatsModel->touchChat(channelId, newestTs);
+        }
+    }
     qDebug() << "unread messages" << messagesModel->countUnread(_lastRead);
 }
 
@@ -908,6 +734,7 @@ void SlackClientThreadSpawner::onFileSharesReceived(const QList<FileShare *> &sh
 
     if (_chatsModel == nullptr) {
         qWarning() << "No chats";
+        qDeleteAll(shares);
         return;
     }
     FilesSharesModel* _filesShares = teamInfo->fileSharesModel();
@@ -952,11 +779,13 @@ void SlackClientThreadSpawner::onMessageUpdated(Message *message, bool replace)
     SlackTeamClient* _slackClient = static_cast<SlackTeamClient*>(sender());
     ChatsModel* _chatsModel = _slackClient->teamInfo()->chats();
     if (_chatsModel == nullptr) {
+        delete message;
         return;
     }
     MessageListModel *messages = _chatsModel->messages(message->channel_id);
     if (messages == nullptr) {
         qWarning() << "No messages in chat" << message->channel_id;
+        delete message;
         return;
     }
     messages->updateMessage(message, replace);
@@ -1080,8 +909,10 @@ void SlackClientThreadSpawner::onTeamInfoChanged(const QString &teamId)
     qDebug() << "updated team info for id" << teamId << QThread::currentThreadId();
 }
 
-SlackTeamClient* SlackClientThreadSpawner::createNewClientInstance(const QString &teamId, const QString &accessToken) {
-    SlackTeamClient* _slackClient = new SlackTeamClient(this, teamId, accessToken);
+SlackTeamClient* SlackClientThreadSpawner::createNewClientInstance(const QString &teamId,
+                                                                   const QString &accessToken,
+                                                                   const QString &sessionCookie) {
+    SlackTeamClient* _slackClient = new SlackTeamClient(this, teamId, accessToken, sessionCookie);
     QQmlEngine::setObjectOwnership(_slackClient, QQmlEngine::CppOwnership);
 
     connect(_slackClient, &SlackTeamClient::testConnectionFail, this, &SlackClientThreadSpawner::testConnectionFail, Qt::QueuedConnection);
@@ -1126,6 +957,7 @@ SlackTeamClient* SlackClientThreadSpawner::createNewClientInstance(const QString
     connect(_slackClient, &SlackTeamClient::conversationsDataChanged, this, &SlackClientThreadSpawner::onConversationsDataChanged, Qt::QueuedConnection);
     connect(_slackClient, &SlackTeamClient::conversationMembersChanged, this, &SlackClientThreadSpawner::onConversationMembersChanged, Qt::QueuedConnection);
     connect(_slackClient, &SlackTeamClient::usersPresenceChanged, this, &SlackClientThreadSpawner::onUsersPresenceChanged, Qt::QueuedConnection);
+    connect(_slackClient, &SlackTeamClient::badgeCountsUpdated, this, &SlackClientThreadSpawner::badgeCountsUpdated, Qt::QueuedConnection);
     connect(_slackClient, &SlackTeamClient::error, this, &SlackClientThreadSpawner::error, Qt::QueuedConnection);
 
     return _slackClient;
@@ -1151,12 +983,19 @@ FilesSharesModel *SlackClientThreadSpawner::getFilesSharesModel(const QString &t
 
 void SlackClientThreadSpawner::reconnectClient()
 {
-    for (SlackTeamClient* _slackClient : m_knownTeams.values()) {
+    QList<SlackTeamClient*> clients;
+    {
+        QMutexLocker lock(&m_teamsMutex);
+        clients = m_knownTeams.values();
+    }
+    for (SlackTeamClient* _slackClient : clients) {
         QMetaObject::invokeMethod(_slackClient, "reconnectClient", Qt::QueuedConnection);
     }
 }
 
-void SlackClientThreadSpawner::connectToTeam(const QString &teamId, const QString &accessToken)
+void SlackClientThreadSpawner::connectToTeam(const QString &teamId,
+                                             const QString &accessToken,
+                                             const QString &sessionCookie)
 {
     if (teamId.isEmpty()) {
         return;
@@ -1164,11 +1003,16 @@ void SlackClientThreadSpawner::connectToTeam(const QString &teamId, const QStrin
     SlackTeamClient* _slackClient = slackClient(teamId);
 
     if (_slackClient == nullptr) {
-        _slackClient = createNewClientInstance(teamId, accessToken);
+        _slackClient = createNewClientInstance(teamId, accessToken, sessionCookie);
         _slackClient->moveToThread(this);
         _slackClient->startConnections();
-        m_knownTeams[teamId] = _slackClient;
-        SlackConfig::instance()->setTeams(m_knownTeams.keys());
+        QStringList keys;
+        {
+            QMutexLocker lock(&m_teamsMutex);
+            m_knownTeams[teamId] = _slackClient;
+            keys = m_knownTeams.keys();
+        }
+        SlackConfig::instance()->setTeams(keys);
     }
     _slackClient->startClient();
 }
@@ -1184,26 +1028,31 @@ void SlackClientThreadSpawner::leaveTeam(const QString &teamId)
     if (teamId.isEmpty()) {
         return;
     }
-    SlackTeamClient* _slackClient = slackClient(teamId);
-
-    if (_slackClient == nullptr) {
-        return;
+    SlackTeamClient* _slackClient = nullptr;
+    QString nextTeam;
+    QStringList remainingKeys;
+    {
+        QMutexLocker lock(&m_teamsMutex);
+        _slackClient = m_knownTeams.take(teamId);
+        if (_slackClient == nullptr) {
+            return;
+        }
+        if (!m_knownTeams.isEmpty()) {
+            nextTeam = m_knownTeams.firstKey();
+        }
+        remainingKeys = m_knownTeams.keys();
     }
 
-    m_knownTeams.remove(teamId);
-
     if (m_lastTeam == teamId) {
-        if (!m_knownTeams.isEmpty()) {
-            setLastTeam(m_knownTeams.firstKey());
-        } else {
-            setLastTeam(QString());
-        }
+        setLastTeam(nextTeam);
     }
 
     m_teamsModel.remove(_slackClient->teamInfo());
 
+    _slackClient->setSaveOnDestroy(false);
     _slackClient->deleteLater();
-    SlackConfig::instance()->setTeams(m_knownTeams.keys());
+    SlackConfig::instance()->removeTeam(teamId);
+    SlackConfig::instance()->setTeams(remainingKeys);
     emit teamLeft(teamId);
 }
 
@@ -1243,25 +1092,35 @@ void SlackClientThreadSpawner::setMediaSource(QObject *mediaPlayer, const QStrin
         return;
     }
 
-    QMediaPlayer *mPlayer = qvariant_cast<QMediaPlayer *>(mediaPlayer->property("mediaObject"));
+    QMediaPlayer *mPlayer = qobject_cast<QMediaPlayer *>(mediaPlayer);
     if (mPlayer == nullptr) {
         qWarning() << "no media player found";
         return;
     }
-    QNetworkRequest request;
-    request.setUrl(url);
-    request.setAttribute(QNetworkRequest::FollowRedirectsAttribute, true);
+    const QUrl mediaUrl(url);
+    if (!SlackSecurity::isAllowedAuthUrl(mediaUrl)) {
+        qWarning() << "Blocked media request to untrusted URL:" << mediaUrl.scheme() << mediaUrl.host();
+        return;
+    }
+    QNetworkRequest request(mediaUrl);
 
-    QString token = _slackClient->teamInfo()->teamToken();
-    if (!token.isEmpty()) {
-        request.setRawHeader(QString("Authorization").toUtf8(), QString("Bearer " + token).toUtf8());
-    } else {
+    const QString token = _slackClient->teamInfo()->teamToken();
+    if (token.isEmpty()) {
         qWarning() << "token for team" << _slackClient->teamInfo()->name() << "not found";
         return;
     }
+    const QString cookie = _slackClient->teamInfo()->teamCookie();
+    SlackSecurity::applySlackAuthHeaders(request, token, cookie);
 
-    qDebug() << "set media content" << request.url();
-    mPlayer->setMedia(QMediaContent(request));
+    if (auto *oldReply = mPlayer->findChild<QNetworkReply *>(QStringLiteral("slaqMediaReply"))) {
+        oldReply->abort();
+        oldReply->deleteLater();
+    }
+
+    QNetworkReply *reply = m_qnam.get(request);
+    reply->setObjectName(QStringLiteral("slaqMediaReply"));
+    reply->setParent(mPlayer);
+    mPlayer->setSourceDevice(reply, mediaUrl);
 }
 
 QString SlackClientThreadSpawner::teamToken(const QString &teamId)
@@ -1297,6 +1156,7 @@ void SlackClientThreadSpawner::onConversationsDataChanged(const QList<Chat*>& ch
     _teamInfo->addConversationsData(chats, last);
     // request extra info about IM chats
     ChatsModel* chModel = _teamInfo->chats();
+    bool hasOpenChats = false;
     for (Chat* chat : chats) {
         // chats list, comes from the conversations data might be already added
         // so, get chat instance from the model instead
@@ -1305,28 +1165,28 @@ void SlackClientThreadSpawner::onConversationsDataChanged(const QList<Chat*>& ch
         if (_chat == nullptr) {
             continue;
         }
-        if (_chat->type != ChatsModel::Channel) {
-            QMetaObject::invokeMethod(_slackClient, "requestConversationInfo", Qt::QueuedConnection, Q_ARG(QString, _chat->id));
-        } else if (_chat->isOpen) {
-            QMetaObject::invokeMethod(_slackClient, "requestChannelsInfo",
-                                      Qt::QueuedConnection,
-                                      Q_ARG(QString, _chat->id));
-        }
 
         if (_chat->isOpen || _chat->type != ChatsModel::Channel) {
-            //connect only to opened chats and conversations
-            emit channelCountersUpdated(_teamInfo->teamId(), _chat->id,
-                                        _chat->unreadCountDisplay, _chat->unreadCountPersonal);
+            hasOpenChats = true;
             if (!_chat->messagesModel.isNull()) {
-                //reconnect in case af already connected
+                //reconnect in case of already connected
                 disconnect(_chat->messagesModel.data(), &MessageListModel::fetchMoreMessages,
-                        _slackClient, &SlackTeamClient::loadMessages);
+                           _slackClient, &SlackTeamClient::loadMessages);
                 connect(_chat->messagesModel.data(), &MessageListModel::fetchMoreMessages,
                         _slackClient, &SlackTeamClient::loadMessages, Qt::QueuedConnection);
             }
         }
     }
+    if (hasOpenChats) {
+        emit channelCountersUpdated(_teamInfo->teamId(), QString(), 0, 0);
+    }
     if (last) {
+        if (_teamInfo->lastChannel().isEmpty()) {
+            const QString fallbackChannel = _slackClient->lastChannel();
+            if (!fallbackChannel.isEmpty()) {
+                _teamInfo->setLastChannel(fallbackChannel);
+            }
+        }
         emit chatsModelChanged(_teamInfo->teamId(), _teamInfo->chats());
         connect(_teamInfo->searches(), &SearchMessagesModel::fetchMoreData,
                 _slackClient, &SlackTeamClient::onFetchMoreSearchData, Qt::QueuedConnection);
@@ -1378,7 +1238,12 @@ void SlackClientThreadSpawner::run()
     //updating teams model
     //make sure it runs in GUI thread
     QMetaObject::invokeMethod(qApp, [this] {
-        for (SlackTeamClient* _slackClient : m_knownTeams.values()) {
+        QList<SlackTeamClient*> clients;
+        {
+            QMutexLocker lock(&m_teamsMutex);
+            clients = m_knownTeams.values();
+        }
+        for (SlackTeamClient* _slackClient : clients) {
             m_teamsModel.append(_slackClient->teamInfo());
         }
     });
@@ -1386,13 +1251,25 @@ void SlackClientThreadSpawner::run()
     // Start QT event loop for this thread
     this->exec();
 
+    QList<SlackTeamClient*> remainingClients;
+    {
+        QMutexLocker lock(&m_teamsMutex);
+        remainingClients = m_knownTeams.values();
+        m_knownTeams.clear();
+    }
+    qDeleteAll(remainingClients);
+    delete m_threadExecutor;
+    m_threadExecutor = nullptr;
+
     qDebug() << "closed thread" << m_lastTeam;
 }
 
-void ThreadExecutor::connectToTeam(const QString &teamId, const QString &accessToken)
+void ThreadExecutor::connectToTeam(const QString &teamId,
+                                   const QString &accessToken,
+                                   const QString &sessionCookie)
 {
     if (m_threadSpawner) {
-        m_threadSpawner->connectToTeam(teamId, accessToken);
+        m_threadSpawner->connectToTeam(teamId, accessToken, sessionCookie);
         m_threadSpawner->testLogin(teamId);
         QMetaObject::invokeMethod(m_threadSpawner, "appendTeam", Qt::QueuedConnection, Q_ARG(QString, teamId));
     }

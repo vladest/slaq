@@ -3,6 +3,7 @@
 #include <QThread>
 #include <QMutex>
 #include "slackclient.h"
+#include "slackoauthmanager.h"
 #include "QQmlObjectListModel.h"
 #include "networkaccessmanager.h"
 
@@ -37,8 +38,11 @@ public:
     Q_INVOKABLE Chat *getChannel(const QString& teamId, const QString& channelId);
     Q_INVOKABLE void dumpChannel(const QString& teamId, const QString& channelId);
     Q_INVOKABLE QString resourceForFileType(const QString& fileType, const QString& fileName);
+    Q_INVOKABLE SlackOAuthManager *oauthManager() const { return m_oauthManager; }
 
     QString version() const;
+    Q_INVOKABLE bool openExternalUrl(const QString &url) const;
+    Q_INVOKABLE QString sanitizeFilename(const QString &name) const;
 signals:
     void threadStarted();
 
@@ -62,6 +66,7 @@ signals:
     void messageReceived(const QString& teamId, QVariantMap message);
     void messageUpdated(const QString& teamId, QVariantMap message);
     void channelCountersUpdated(const QString& teamId, const QString& channelId, int unreadMessages, int unreadPersonalMessages);
+    void badgeCountsUpdated(const QString& teamId, int unreadActivity, int unreadMentions);
     void channelJoined(const QString& teamId, const QString& channelId);
     void channelLeft(const QString& teamId, const QString& channelId);
 
@@ -87,9 +92,13 @@ signals:
     void error(const QJsonObject& err);
 
 public slots:
-    // Slack login procedure
-    void loginAttempt(const QString& email, const QString& password, const QString& teamName);
-    void getSessionDetails(const QString &url);
+    // Slack OAuth2 & Workspace Domain Session login procedure
+    void startOAuthLogin(const QString &workspaceDomain = QString());
+    void signInWithSessionToken(const QString &token,
+                                const QString &sessionCookie = QString(),
+                                const QString &workspaceDomain = QString());
+    void cancelOAuthLogin();
+    bool handleOAuthRedirectUrl(const QUrl &url);
 
     void startClient(const QString& teamId);
     void testLogin(const QString& teamId);
@@ -119,6 +128,7 @@ public slots:
     //messages
     void searchMessages(const QString& teamId, const QString& searchString, int page = 0);
     void loadMessages(const QString& teamId, const QString& channelId);
+    void loadBrowseableChannels(const QString& teamId);
     void postMessage(const QString& teamId, const QString& channelId, const QString& content, const QString &thread_ts = "");
     void updateMessage(const QString& teamId, const QString& channelId, const QString& content, const QString& slackTs);
     void deleteMessage(const QString& teamId, const QString& channelId, const QString& slackTs);
@@ -142,7 +152,9 @@ public slots:
 
     //teams
     void onTeamInfoChanged(const QString& teamId);
-    void connectToTeam(const QString& teamId, const QString &accessToken = QString(""));
+    void connectToTeam(const QString& teamId,
+                       const QString &accessToken = QString(""),
+                       const QString &sessionCookie = QString(""));
     void leaveTeam(const QString& teamId);
     void setLastTeam(const QString& lastTeam);
     void appendTeam(const QString& teamId);
@@ -175,12 +187,24 @@ public slots:
 protected:
     void run() override;
 
+private slots:
+    void onOAuthAuthenticated(const QString &userId,
+                              const QString &teamId,
+                              const QString &teamName,
+                              const QString &accessToken,
+                              const QString &sessionCookie,
+                              const QString &refreshToken,
+                              const QDateTime &expiresAt);
+
 private:
-    SlackTeamClient *createNewClientInstance(const QString &teamId, const QString &accessToken = QString(""));
+    SlackTeamClient *createNewClientInstance(const QString &teamId,
+                                             const QString &accessToken = QString(""),
+                                             const QString &sessionCookie = QString(""));
     bool checkForPersonal(const QString &msg, SlackUser *selfUser);
 
 private:
     QQmlObjectListModel<TeamInfo> m_teamsModel;
+    mutable QMutex m_teamsMutex;
     QMap<QString, SlackTeamClient*> m_knownTeams;
     QString m_lastTeam;
     bool m_isOnline { false };
@@ -188,7 +212,9 @@ private:
     ThreadExecutor* m_threadExecutor {nullptr};
     QSettings m_settings;
     QDir m_fileTypesResDir;
+    QHash<QString, QString> m_fileTypesCache;
     NetworkAccessManager m_qnam;
+    SlackOAuthManager *m_oauthManager { nullptr };
 };
 
 template<typename Callable>
@@ -211,7 +237,9 @@ public:
      ~ThreadExecutor() override = default;
 
 public slots:
-    void connectToTeam(const QString& teamId, const QString &accessToken = QString(""));
+    void connectToTeam(const QString& teamId,
+                       const QString &accessToken = QString(""),
+                       const QString &sessionCookie = QString(""));
 private:
     SlackClientThreadSpawner* m_threadSpawner {nullptr};
 };

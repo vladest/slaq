@@ -1,7 +1,7 @@
-import QtQuick 2.11
-import QtQuick.Controls 2.4
-import QtQuick.Layouts 1.3
-import SortFilterProxyModel 0.2
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import SortFilterProxyModel 0.2 as SFPM
 import com.iskrembilen 1.0
 
 import ".."
@@ -35,47 +35,37 @@ ColumnLayout {
         Layout.fillHeight: true
 
         Component.onCompleted: {
-            //        proxyModel.sourceModel = SlackClient.chatsModel(teamRoot.teamId)
-            //        listView.model = proxyModel
-            //        proxyModel.sorters = channelSorter
-            //        proxyModel.filters = filter
+            SlackClient.loadBrowseableChannels(teamRoot.teamId)
         }
-        // invalidate filetr
-        Connections {
-            target: chatSelect.searchInput
-            onTextChanged: {
-                filter.enabled = false
-                filter.enabled = true
+
+        SFPM.SortFilterProxyModel {
+            id: proxyModel
+            sourceModel: SlackClient.chatsModel(teamRoot.teamId)
+            sorters: SFPM.StringSorter {
+                roleName: "Name"
+                caseSensitivity: Qt.CaseInsensitive
+                ascendingOrder: true
             }
-        }
-
-
-
-        property var channelSorter: ExpressionSorter {
-            expression: { return modelLeft.Name < modelRight.Name; }
-            ascendingOrder: true
-        }
-
-        property var filter: AllOf {
-            ExpressionFilter {
-                expression: {
-                    if (chatSelect.searchInput.text.length <= 0) {
-                        return true
-                    } else {
-                        return model.Name.indexOf(chatSelect.searchInput.text) >=0
-                    }
+            filters: SFPM.AllOf {
+                SFPM.ValueFilter {
+                    roleName: "IsOpen"
+                    value: false
+                }
+                SFPM.ValueFilter {
+                    roleName: "Type"
+                    value: ChatsModel.Channel
+                }
+                SFPM.RegExpFilter {
+                    roleName: "Name"
+                    pattern: chatSelect.searchInput.text
+                    syntax: SFPM.RegExpFilter.FixedString
+                    caseSensitivity: Qt.CaseInsensitive
+                    enabled: chatSelect.searchInput.text.length > 0
                 }
             }
         }
 
-        SortFilterProxyModel {
-            id: proxyModel
-            sourceModel: SlackClient.chatsModel(teamRoot.teamId)
-            sorters: listView.channelSorter
-            filters: listView.filter
-        }
-
-        ScrollBar.vertical: ScrollBar { }
+        ScrollBar.vertical: ModernScrollBar { }
 
         interactive: true
         clip: true
@@ -84,9 +74,6 @@ ColumnLayout {
         delegate: ItemDelegate {
             id: delegate
             text: model.Name
-            visible: !model.IsOpen && model.Type === ChatsModel.Channel
-            enabled: visible
-            height: visible ? delegate.implicitHeight : 0
             spacing: Theme.paddingSmall
             icon.color: "transparent"
             icon.source: model.PresenceIcon

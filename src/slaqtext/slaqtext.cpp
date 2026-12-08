@@ -1,12 +1,13 @@
 #include "slaqtext.h"
 #include "slaqtext_p.h"
 #include <QTextBoundaryFinder>
+#include <QTextTable>
 
-#include "slaqtextnode_p.h"
-#include "QtQuick/private/qquicktextdocument_p.h"
-
+#include <QtGui/private/qtextdocument_p.h>
+#include <QtQuick/private/qquicktextdocument_p.h>
+#include <QtQuick/private/qsginternaltextnode_p.h>
+#include <QtQuick/private/qsgcontext_p.h>
 #include <QtQuick/qsgsimplerectnode.h>
-#include <private/qv4scopedvalue_p.h>
 #include <QtQuickTemplates2/private/qquicklabel_p_p.h>
 
 #include "imagescache.h"
@@ -52,6 +53,11 @@ SlackText::SlackText(QQuickItem* parent)
     d_ptr->q_ptr = this;
     Q_D(SlackText);
     d->init();
+}
+
+SlackText::~SlackText()
+{
+    delete d_ptr;
 }
 
 void SlackText::insertImage(QTextCursor& cursor, const QString& url, const QImage& img) {
@@ -150,8 +156,10 @@ bool SlackText::markupUpdate(const QString& markupQuote, const QStringList &mark
                 //qDebug().noquote().nospace() << "selected [" << selectedText << "]";
                 selectedText = selectedText.remove(markupQuote);
                 replaced = markupReplace(fromCursor, selectedText);
-                //qDebug() << "replaced" << replaced;
-                modified = true;
+                d->m_tp->extra->doc->setUndoRedoEnabled(isundo);
+                if (replaced) {
+                    modified = true;
+                }
             }
             if (replaced) {
                 fromCursor.clearSelection();
@@ -223,6 +231,9 @@ void SlackText::postProcessText() {
                     qWarning() << "no next cursor found! Assume its will be end of the document";
                     nextCursor = d->m_tp->extra->doc->rootFrame()->lastCursorPosition();
                 }
+                if (nextCursor.isNull()) {
+                    break;
+                }
                 d->m_modified = true;
                 bool isundo = d->m_tp->extra->doc->isUndoRedoEnabled();
                 d->m_tp->extra->doc->setUndoRedoEnabled(false);
@@ -240,24 +251,32 @@ void SlackText::postProcessText() {
                     selectedText.prepend(" ");
                     selectedText += " ";
                     chFmt.setBackground(QBrush(palette.color(QPalette::AlternateBase)));
-                    chFmt.setForeground(QBrush(palette.color(QPalette::HighlightedText)));
+                    chFmt.setForeground(QBrush(palette.color(QPalette::Text)));
                     prevCursor.insertText(selectedText, chFmt);
                     _hassinglequote = true;
+                    prevCursor = nextCursor;
                 } else {
-                    QTextFrameFormat fmt;
+                    // Use a 1x1 QTextTable instead of a plain QTextFrame: Qt 6.12's
+                    // QSGInternalTextNode dereferences qobject_cast<QTextTable*>(frame)
+                    // when border > 0 and borderStyle != BorderStyle_None.
+                    QTextTableFormat fmt;
                     fmt.setPosition(QTextFrameFormat::InFlow);
                     fmt.setBorderStyle(QTextFrameFormat::BorderStyle_Dashed);
                     fmt.setBorder(1);
-                    fmt.setPadding(3);
+                    fmt.setCellPadding(4);
+                    fmt.setCellSpacing(0);
                     fmt.setBackground(QBrush(palette.color(QPalette::AlternateBase)));
-                    fmt.setForeground(QBrush(palette.color(QPalette::HighlightedText)));
-                    QTextFrame *codeBlockFrame = prevCursor.insertFrame(fmt);
-                    //QTextCursor blockCursor = codeBlockFrame->firstCursorPosition();
-                    prevCursor.insertText(selectedText);
+                    fmt.setForeground(QBrush(palette.color(QPalette::Text)));
+                    QTextTable *codeBlockTable = prevCursor.insertTable(1, 1, fmt);
+                    if (codeBlockTable != nullptr) {
+                        QTextCursor cellCursor = codeBlockTable->cellAt(0, 0).firstCursorPosition();
+                        cellCursor.insertText(selectedText);
+                        prevCursor = codeBlockTable->lastCursorPosition();
+                    } else {
+                        prevCursor = nextCursor;
+                    }
                     _hasblockquote = true;
                 }
-                prevCursor = nextCursor;
-                //qDebug() << "frame" << d->m_tp->extra->doc->rootFrame()->frameFormat().width().type();//codeBlockFrame->firstPosition() << codeBlockFrame->lastPosition();
                 d->m_tp->extra->doc->setUndoRedoEnabled(isundo);
             }
         }
@@ -275,7 +294,7 @@ void SlackText::postProcessText() {
                 d->m_modified = true;
                 from.removeSelectedText();
                 //qDebug() << "found emoji" << selectedText << einfo << einfo->image();
-                if (imageCache->isUnicode() && !(einfo->imagesExist() & EmojiInfo::ImageSlackTeam)) {
+                if (!(einfo->imagesExist() & EmojiInfo::ImageSlackTeam)) {
                     from.insertText(einfo->unified());
                 } else {
                     const QString imgUrl = "image://emoji/"+selText;
@@ -338,8 +357,9 @@ void SlackText::componentComplete()
 
     QQuickLabel::setRenderType(QtRendering);
     QQuickLabel::setTextFormat(RichText);
-    QQuickLabel::setColor(palette().windowText().color());
-    QQuickLabel::setLinkColor(palette().link().color());
+    const QPalette pal = d->m_lp->palette()->toQPalette();
+    QQuickLabel::setColor(pal.windowText().color());
+    QQuickLabel::setLinkColor(pal.link().color());
     QQuickLabel::componentComplete();
     postProcessText();
     // TODO: code highlight?
@@ -506,33 +526,11 @@ QRectF SlackText::positionToRectangle(int pos)
     return QRectF(x, y, w, l.height());
 }
 
-void SlackText::positionAt(QQmlV4Function *args)
+int SlackText::positionAt(qreal x, qreal y, int position) const
 {
-    Q_D(SlackText);
+    Q_D(const SlackText);
 
-    qreal x = 0;
-    qreal y = 0;
-    QTextLine::CursorPosition position = QTextLine::CursorBetweenCharacters;
-
-    if (args->length() < 1)
-        return;
-
-    int i = 0;
-    QV4::Scope scope(args->v4engine());
-    QV4::ScopedValue arg(scope, (*args)[0]);
-    x = arg->toNumber();
-
-    if (++i < args->length()) {
-        arg = (*args)[i];
-        y = arg->toNumber();
-    }
-
-    if (++i < args->length()) {
-        arg = (*args)[i];
-        position = QTextLine::CursorPosition(arg->toInt32());
-    }
-
-    int pos = d->positionAt(x, y, position);
+    int pos = d->positionAt(x, y, QTextLine::CursorPosition(position));
     const int cursor = d->m_cursor;
     if (pos > cursor) {
 #if QT_CONFIG(im)
@@ -544,12 +542,13 @@ void SlackText::positionAt(QQmlV4Function *args)
         pos = cursor;
 #endif
     }
-    args->setReturnValue(QV4::Encode(pos));
+    return pos;
 }
 
-int SlackTextPrivate::positionAt(qreal x, qreal y, QTextLine::CursorPosition position)
+int SlackTextPrivate::positionAt(qreal x, qreal y, QTextLine::CursorPosition position) const
 {
-    Q_Q(SlackText);
+    Q_Q(const SlackText);
+    Q_UNUSED(position);
     int pos = 0;
 
     if (m_tp->richText && m_tp->extra.isAllocated() && m_tp->extra->doc) {
@@ -577,12 +576,12 @@ void SlackText::mouseDoubleClickEvent(QMouseEvent *event)
         //#if QT_CONFIG(im)
         //        d->commitPreedit();
         //#endif
-        int cursor = d->positionAt(event->localPos());
-        qDebug() << __PRETTY_FUNCTION__ << cursor << event->localPos() << event->pos() << event->windowPos();
+        int cursor = d->positionAt(event->position());
+        qDebug() << __PRETTY_FUNCTION__ << cursor << event->position() << event->scenePosition();
         d->selectWordAtPos(cursor);
         event->setAccepted(true);
         if (!d->hasPendingTripleClick()) {
-            d->tripleClickStartPoint = event->localPos();
+            d->tripleClickStartPoint = event->position();
             d->tripleClickTimer.start();
         }
 //        d->m_tp->extra->doc->markContentsDirty(0, d->m_tp->extra->doc->characterCount());
@@ -613,7 +612,7 @@ void SlackTextPrivate::selectWordAtPos(int cursor)
     int c = 0;
     int end = 0;
     if (m_lp->richText) {
-        QTextDocumentPrivate* td_p = m_tp->extra->doc->docHandle();
+        QTextDocumentPrivate* td_p = QTextDocumentPrivate::get(m_tp->extra->doc);
         c = td_p->previousCursorPosition(next, QTextLayout::SkipWords);
         end = td_p->nextCursorPosition(c, QTextLayout::SkipWords);
         qDebug() << cursor << next << c << end <<m_tp->extra->doc->toPlainText();
@@ -644,7 +643,6 @@ void SlackTextPrivate::copy(QClipboard::Mode mode) const
 {
     QString t = selectedText();
     if (!t.isEmpty()) {
-        qDebug() << "copy to clipboard:" << t << mode;
         QGuiApplication::clipboard()->setText(t, mode);
     }
 }
@@ -670,7 +668,7 @@ void SlackText::mousePressEvent(QMouseEvent *event)
 {
     Q_D(SlackText);
 
-    d->pressPos = event->localPos();
+    d->pressPos = event->position();
 
     if (d->selectByMouse) {
         setKeepMouseGrab(false);
@@ -685,7 +683,7 @@ void SlackText::mousePressEvent(QMouseEvent *event)
     }
 
     bool mark = (event->modifiers() & Qt::ShiftModifier) && d->selectByMouse;
-    int cursor = d->positionAt(event->localPos());
+    int cursor = d->positionAt(event->position());
     d->moveSelectionCursor(cursor, mark);
 
     //    if (d->focusOnPress && !qGuiApp->styleHints()->setFocusOnTouchRelease())
@@ -700,9 +698,9 @@ void SlackText::mouseMoveEvent(QMouseEvent *event)
     Q_D(SlackText);
 
     if (d->selectPressed) {
-        if (qAbs(int(event->localPos().x() - d->pressPos.x())) > QGuiApplication::styleHints()->startDragDistance())
+        if (qAbs(int(event->position().x() - d->pressPos.x())) > QGuiApplication::styleHints()->startDragDistance())
             setKeepMouseGrab(true);
-        moveCursorSelection(d->positionAt(event->localPos()), d->mouseSelectionMode);
+        moveCursorSelection(d->positionAt(event->position()), d->mouseSelectionMode);
         event->setAccepted(true);
     } else {
         QQuickLabel::mouseMoveEvent(event);
@@ -714,11 +712,19 @@ void SlackText::mouseReleaseEvent(QMouseEvent *event)
     Q_D(SlackText);
     //    if (d->sendMouseEventToInputContext(event))
     //        return;
-    if (keepMouseGrab() == false && d->hasSelectedText() == false) {
-        QString link = d->m_tp->anchorAt(event->localPos());
+    if (event->button() == Qt::LeftButton && keepMouseGrab() == false && d->hasSelectedText() == false) {
+        QString link = d->m_tp->anchorAt(event->position());
         if (!link.isEmpty()) {
-            qDebug() << "activating link:" << link << text() << d->m_selstart << d->m_selend;
-            emit linkActivated(d->m_tp->extra->activeLink);
+            const QString targetLink = (d->m_tp->extra.isAllocated() && !d->m_tp->extra->activeLink.isEmpty())
+                                           ? d->m_tp->extra->activeLink
+                                           : link;
+            if (d->m_tp->extra.isAllocated()) {
+                d->m_tp->extra->activeLink.clear();
+            }
+            d->selectPressed = false;
+            setKeepMouseGrab(false);
+            qDebug() << "activating link:" << targetLink << text() << d->m_selstart << d->m_selend;
+            emit linkActivated(targetLink);
             event->setAccepted(true);
             return;
         }
@@ -733,7 +739,7 @@ void SlackText::mouseReleaseEvent(QMouseEvent *event)
     if (QGuiApplication::clipboard()->supportsSelection()) {
         if (event->button() == Qt::LeftButton) {
             d->copy(QClipboard::Selection);
-        } else if (event->button() == Qt::MidButton) {
+        } else if (event->button() == Qt::MiddleButton) {
             d->deselect();
         }
     }
@@ -763,7 +769,7 @@ void SlackText::hoverMoveEvent(QHoverEvent *event)
     //
     QString link;
     QString imglink;
-    QPointF translatedMousePos = event->posF();
+    QPointF translatedMousePos = event->position();
     translatedMousePos.rx() -= leftPadding();
     translatedMousePos.ry() -= topPadding() + alignedY(d->m_tp->layedOutTextRect.height() + d->m_tp->lineHeightOffset(),
                                                        d->m_tp->availableHeight(), d->m_tp->vAlign);
@@ -792,14 +798,18 @@ void SlackText::hoverMoveEvent(QHoverEvent *event)
 
 void SlackText::hoverLeaveEvent(QHoverEvent *event)
 {
-    //qDebug() << __PRETTY_FUNCTION__ << event->pos();
     Q_D(SlackText);
     QQuickLabel::hoverLeaveEvent(event);
-    d->m_linkHovered = "";
-    emit linkHovered(d->m_linkHovered, 0, 0);
-    d->m_imageHovered = "";
-    emit imageHovered(d->m_imageHovered, 0, 0);
-    qApp->restoreOverrideCursor();
+    const bool hadLink = !d->m_linkHovered.isEmpty();
+    if (hadLink) {
+        d->m_linkHovered.clear();
+        emit linkHovered(d->m_linkHovered, 0, 0);
+        qApp->restoreOverrideCursor();
+    }
+    if (!d->m_imageHovered.isEmpty()) {
+        d->m_imageHovered.clear();
+        emit imageHovered(d->m_imageHovered, 0, 0);
+    }
 }
 
 /**
@@ -829,37 +839,46 @@ QSGNode *SlackText::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *data)
 
     const qreal dy = alignedY(d->m_lp->layedOutTextRect.height() + d->m_lp->lineHeightOffset(), d->m_lp->availableHeight(), d->m_lp->vAlign) + topPadding();
 
-    //qDebug() << dy << topPadding() << d->m_lp->vAlign;
-
-    SlaqTextNode *node = nullptr;
+    QSGInternalTextNode *node = nullptr;
     if (!oldNode)
-        node = new SlaqTextNode(this);
+        node = d->m_lp->sceneGraphContext()->createInternalTextNode(d->m_lp->sceneGraphRenderContext());
     else
-        node = static_cast<SlaqTextNode *>(oldNode);
+        node = static_cast<QSGInternalTextNode *>(oldNode);
 
-    node->setUseNativeRenderer(d->m_lp->renderType == NativeRendering);
-    node->deleteContent();
+    node->setFiltering(smooth() ? QSGTexture::Linear : QSGTexture::Nearest);
+    node->setTextStyle(QSGTextNode::TextStyle(d->m_lp->style));
+    node->setRenderType(QSGTextNode::RenderType(d->m_lp->renderType));
+    node->setRenderTypeQuality(d->m_lp->renderTypeQuality());
+
+    QSGInternalTextNode::RecycleBin recycleBin;
+    node->recycle(&recycleBin);
     node->setMatrix(QMatrix4x4());
 
-    const QColor color = QColor::fromRgba(d->m_lp->color);
-    const QColor styleColor = QColor::fromRgba(d->m_lp->styleColor);
-    const QColor linkColor = QColor::fromRgba(d->m_lp->linkColor);
+    node->setColor(QColor::fromRgba(d->m_lp->color));
+    node->setStyleColor(QColor::fromRgba(d->m_lp->styleColor));
+    node->setLinkColor(QColor::fromRgba(d->m_lp->linkColor));
+    node->setSelectionColor(d->selectionColor);
+    node->setSelectionTextColor(d->selectedTextColor);
+    node->setDevicePixelRatio(d->m_lp->effectiveDevicePixelRatio());
 
     if (d->m_lp->richText) {
+        node->setViewport(clipRect());
         const qreal dx = alignedX(d->m_lp->layedOutTextRect.width(), d->m_lp->availableWidth(), effectiveHAlign()) + leftPadding();
         d->m_lp->ensureDoc();
-        //qDebug() << QPointF(dx, dy) << d->m_lp->style << styleColor << color << d->selectionStart() << d->selectionEnd() << d->selectionColor << d->selectedTextColor;
-        node->addTextDocument(QPointF(dx, dy), d->m_tp->extra->doc, color,
-                              d->m_lp->style, styleColor, linkColor,
-                              d->selectionColor, d->selectedTextColor,
-                              d->selectionStart(), d->selectionEnd() - 1);
+        const int selStart = d->hasSelectedText() ? d->selectionStart() : -1;
+        const int selEnd = d->hasSelectedText() ? d->selectionEnd() - 1 : -1;
+        node->addTextDocument(QPointF(dx, dy), d->m_tp->extra->doc, &recycleBin, selStart, selEnd);
     }
+
+    d->m_lp->containsUnscalableGlyphs = node->containsUnscalableGlyphs();
+
     // The font caches have now been initialized on the render thread, so they have to be
     // invalidated before we can use them from the main thread again.
     invalidateFontCaches();
 
-    return node;
+    node->discardUnusedNodes(&recycleBin);
 
+    return node;
 }
 
 void SlackText::deselect()

@@ -9,22 +9,19 @@
 #include <QGuiApplication>
 #include <QPalette>
 #include "imagescache.h"
+#include "slacksecurity.h"
 
 #include "UsersModel.h"
 #include "ChatsModel.h"
 
 QRegularExpression MessageFormatter::
-m_emojiPattern(QRegularExpression(QStringLiteral(":([\\w\\+\\-]+):?:([skin-tone\\w\\+\\-]+)?:?[\\?\\.!]?"),
-                                  QRegularExpression::OptimizeOnFirstUsageOption));
+m_emojiPattern(QRegularExpression(QStringLiteral(":([\\w\\+\\-]+):?:([skin-tone\\w\\+\\-]+)?:?[\\?\\.!]?")));
 QRegularExpression MessageFormatter::
-m_labelPattern(QRegularExpression(QStringLiteral("<(.*?)>"),//("<(http[^\\|>]+)\\|([^>]+)>"),
-                                  QRegularExpression::OptimizeOnFirstUsageOption));
+m_labelPattern(QRegularExpression(QStringLiteral("<(.*?)>")));//("<(http[^\\|>]+)\\|([^>]+)>")
 QRegularExpression MessageFormatter::
-m_plainPattern(QRegularExpression(QStringLiteral("<([^>][a-z0-9]+:.*)>"),
-                                  QRegularExpression::OptimizeOnFirstUsageOption));
+m_plainPattern(QRegularExpression(QStringLiteral("<([^>][a-z0-9]+:.*)>")));
 QRegularExpression MessageFormatter::
-m_mailtoPattern(QRegularExpression(QStringLiteral("<(mailto:[^\\|>]+)\\|([^>]+)>"),
-                                   QRegularExpression::OptimizeOnFirstUsageOption));
+m_mailtoPattern(QRegularExpression(QStringLiteral("<(mailto:[^\\|>]+)\\|([^>]+)>")));
 
 MessageFormatter::MessageFormatter() :
 
@@ -51,11 +48,12 @@ MessageFormatter::MessageFormatter() :
 void MessageFormatter::replaceUserInfo(SlackUser* user, QString &message)
 {
     if (user == nullptr) {
-        qWarning() << "no user for message" << message;
+        qWarning() << "no user for message";
         return;
     }
-    QRegularExpression userIdPattern("<@" + user->userId() + "(\\|[^>]+)?>");
-    QString displayName = "<a href=\"slaq://user/" + user->userId() + "\">@" + user->username() + "</a>";
+    const QRegularExpression userIdPattern(QStringLiteral("<@") + QRegularExpression::escape(user->userId()) + QStringLiteral("(\\|[^>]+)?>"));
+    const QString displayName = QStringLiteral("<a href=\"slaq://user/%1\">@%2</a>")
+                                    .arg(user->userId().toHtmlEscaped(), user->username().toHtmlEscaped());
     message.replace(userIdPattern, displayName);
 }
 
@@ -83,58 +81,99 @@ void MessageFormatter::replaceChannelInfo(ChatsModel *chatModel, QString &messag
 
 void MessageFormatter::doReplaceChannelInfo(Chat *chat, QString &message)
 {
-    QRegularExpression channelIdPattern("<#" + chat->id + "(\\|[^>]+)?>");
-    QString displayName = "<a href=\"slaq://channel/" + chat->id + "\">#" + chat->name + "</a>";
+    const QRegularExpression channelIdPattern(QStringLiteral("<#") + QRegularExpression::escape(chat->id) + QStringLiteral("(\\|[^>]+)?>"));
+    const QString displayName = QStringLiteral("<a href=\"slaq://channel/%1\">#%2</a>")
+                                    .arg(chat->id.toHtmlEscaped(), chat->name.toHtmlEscaped());
     message.replace(channelIdPattern, displayName);
 }
 
 void MessageFormatter::replaceLinks(ChatsModel* chatModel, QString &message)
 {
-    if (!message.contains("/a>") && !message.contains("a href=")) {
-        QRegularExpressionMatchIterator i = m_labelPattern.globalMatch(message);
-        while (i.hasNext()) {
-            QRegularExpressionMatch match = i.next();
-            QStringRef capture = match.capturedRef(1);
-            //qDebug() << "capture" << capture;
+    if (!message.contains(QLatin1Char('<')) && !message.contains(QLatin1Char('>'))) {
+        return;
+    }
 
-            QVector<QStringRef> hrefs = capture.split("|");
-            QString link;
-            QString displayName;
-            if (hrefs.count() > 1) {
-                link = hrefs.at(0).toString();
-                displayName = hrefs.at(1).toString();
+    QString output;
+    output.reserve(message.size() + 32);
+    qsizetype lastPos = 0;
+
+    auto appendEscapedSegment = [&output](QStringView seg) {
+        for (const QChar ch : seg) {
+            if (ch == QLatin1Char('<')) {
+                output.append(QStringLiteral("&lt;"));
+            } else if (ch == QLatin1Char('>')) {
+                output.append(QStringLiteral("&gt;"));
             } else {
-                link = capture.toString();
-                displayName = capture.toString();
+                output.append(ch);
             }
-            if (capture.startsWith("#C")) { //channel link
-                link = QString("slaq://channel/%1").arg(hrefs.at(0).mid(1));
+        }
+    };
+
+    QRegularExpressionMatchIterator i = m_labelPattern.globalMatch(message);
+    while (i.hasNext()) {
+        const QRegularExpressionMatch match = i.next();
+        appendEscapedSegment(QStringView(message).mid(lastPos, match.capturedStart() - lastPos));
+        lastPos = match.capturedEnd();
+
+        const QStringView capture = match.capturedView(1);
+        const QList<QStringView> hrefs = capture.split(u'|');
+        QString link;
+        QString displayName;
+        if (hrefs.count() > 1) {
+            link = hrefs.at(0).toString();
+            displayName = hrefs.at(1).toString();
+        } else {
+            link = capture.toString();
+            displayName = capture.toString();
+        }
+
+        bool validLink = false;
+        if (capture.startsWith(u"#C") || capture.startsWith(u"#G")) {
+            link = QStringLiteral("slaq://channel/%1").arg(hrefs.at(0).mid(1));
+            if (hrefs.size() > 1) {
+                displayName = QLatin1Char('#') + hrefs.at(1).toString();
+            }
+            validLink = true;
+        } else if (capture.startsWith(u"@U") || capture.startsWith(u"@W")) {
+            if (chatModel != nullptr && chatModel->users() != nullptr) {
+                SlackUser* user = chatModel->users()->user(hrefs.at(0).mid(1).toString());
+                if (user != nullptr) {
+                    link = QStringLiteral("slaq://user/%1").arg(user->userId());
+                    displayName = QLatin1Char('@') + user->username();
+                    validLink = true;
+                }
+            }
+            if (!validLink) {
+                link = QStringLiteral("slaq://user/%1").arg(hrefs.at(0).mid(1));
                 if (hrefs.size() > 1) {
-                    displayName = "#"+hrefs.at(1).toString();
+                    displayName = QLatin1Char('@') + hrefs.at(1).toString();
                 }
-            } else if (capture.startsWith("@U") || capture.startsWith("@W")) { //user
-                if (chatModel != nullptr) {
-                    SlackUser* user = chatModel->users()->user(hrefs.at(0).mid(1).toString());
-                    if (user != nullptr) {
-                        link = QString("slaq://user/%1").arg(user->userId());
-                        displayName = "@" + user->username();
-                    }
-                } else {
-                    qWarning() << "chatsmodel not setup yet. put chat: before text:";
-                }
-            } else if (capture.startsWith("!")) {
-                const QString trgt = hrefs.at(0).mid(1).toString();
-                link = QString("slaq://target/%1").arg(trgt);
-                if (hrefs.size() < 2) {
-                    displayName = "@" + trgt;
-                }
+                validLink = true;
             }
-            message.replace(match.captured(),
-                            QStringLiteral("<a href=\"%1\">%2</a>").
-                            arg(link).arg(displayName));
-            //qDebug() << "links:" << match.capturedTexts() << message;
+        } else if (capture.startsWith(u'!')) {
+            const QString trgt = hrefs.at(0).mid(1).toString();
+            link = QStringLiteral("slaq://target/%1").arg(trgt);
+            if (hrefs.size() < 2) {
+                displayName = QLatin1Char('@') + trgt;
+            }
+            validLink = true;
+        } else {
+            const QUrl parsed(link);
+            if (SlackSecurity::isSafeExternalUrl(parsed)) {
+                validLink = true;
+            }
+        }
+
+        if (validLink) {
+            output.append(QStringLiteral("<a href=\"%1\">%2</a>")
+                              .arg(link.toHtmlEscaped(), displayName.toHtmlEscaped()));
+        } else {
+            appendEscapedSegment(match.capturedView(0));
         }
     }
+
+    appendEscapedSegment(QStringView(message).mid(lastPos));
+    message = std::move(output);
 }
 
 void MessageFormatter::replaceMarkdown(QString &message)
@@ -147,38 +186,41 @@ void MessageFormatter::replaceMarkdown(QString &message)
 
 void MessageFormatter::replaceEmoji(QString &message)
 {
-    if (!message.contains(':')) {
+    if (!message.contains(QLatin1Char(':'))) {
         return;
     }
     ImagesCache* imageCache = ImagesCache::instance();
 
     QRegularExpressionMatchIterator i = m_emojiPattern.globalMatch(message);
     if (!i.isValid()) {
-        qWarning() << "error parsing" << message << m_emojiPattern.errorString();
+        qWarning() << "error parsing emoji pattern:" << m_emojiPattern.errorString();
         return;
     }
+    QString output;
+    output.reserve(message.size());
+    qsizetype lastPos = 0;
+    bool changed = false;
+
     while (i.hasNext()) {
-        QRegularExpressionMatch match = i.next();
-        QString captured = match.captured(1);
-        //captured.replace(QStringLiteral(":"), QStringLiteral(""));
-        //qDebug() << "captured" << captured;
+        const QRegularExpressionMatch match = i.next();
+        const QString captured = match.captured(1);
         EmojiInfo* einfo = imageCache->getEmojiInfo(captured);
         if (einfo != nullptr) {
-            if (imageCache->isUnicode() && !(einfo->imagesExist() & EmojiInfo::ImageSlackTeam)) {
-                message.replace(":" + captured + ":", imageCache->getEmojiByName(captured));
+            output.append(QStringView(message).mid(lastPos, match.capturedStart() - lastPos));
+            lastPos = match.capturedEnd();
+            changed = true;
+            if (!(einfo->imagesExist() & EmojiInfo::ImageSlackTeam)) {
+                output.append(einfo->unified());
             } else {
-                QString replacement = QString(QStringLiteral("<img src=\"image://emoji/%1\" alt=\"\\1\" vertical-align:\"%2\" width=\"%3\" height=\"%4\" />"))
-                        .arg(captured)
-                        .arg(QStringLiteral("middle"))
-                        .arg(24)
-                        .arg(24);
-
-                message.replace(match.captured(), replacement);
-                //qDebug() << "emoji image" << captured << message;
+                const QString escapedName = captured.toHtmlEscaped();
+                output.append(QStringLiteral("<img src=\"image://emoji/%1\" alt=\"%1\" vertical-align=\"middle\" width=\"24\" height=\"24\" />")
+                                  .arg(escapedName));
             }
-        } else {
-            qWarning() << "Emoji not found for" << captured << "message:" << message;
         }
+    }
+    if (changed) {
+        output.append(QStringView(message).mid(lastPos));
+        message = std::move(output);
     }
 }
 
@@ -190,7 +232,7 @@ void MessageFormatter::replaceTextEmoji(QString &message)
         int _emInd = message.indexOf(txt);
         while (_emInd >= 0) {
             // check for url scheme at that index
-            if (txt == ":/" && message.size() > (_emInd + 2) && message.at(_emInd + 2) == "/") {
+            if (txt == ":/" && message.size() > (_emInd + 2) && message.at(_emInd + 2) == QLatin1Char('/')) {
                 _emInd = message.indexOf(txt, _emInd + 1);
                 continue;
             }

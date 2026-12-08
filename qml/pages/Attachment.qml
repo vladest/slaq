@@ -1,7 +1,7 @@
-import QtQuick 2.11
-import QtQuick.Controls 2.11
-import QtMultimedia 5.11
-import QtQuick.Layouts 1.11
+import QtQuick
+import QtQuick.Controls
+import QtMultimedia
+import QtQuick.Layouts
 import ".."
 import "../components"
 
@@ -10,8 +10,6 @@ import com.iskrembilen 1.0
 Column {
     id: attachRoot
     property Attachment attachment: null
-
-    signal linkClicked(string link)
 
     spacing: Theme.paddingSmall
 
@@ -23,7 +21,6 @@ Column {
         font.pointSize: Theme.fontSizeSmall
         visible: text.length > 0
         text: attachment.pretext
-        onLinkActivated: linkClicked(link)
         height: visible ? implicitHeight : 0
         itemFocusOnUnselect: messageInput
     }
@@ -68,7 +65,6 @@ Column {
                     font.weight: Font.Bold
                     text: attachment.author_name
                     wrapMode: Text.Wrap
-                    onLinkActivated: linkClicked(link)
                     itemFocusOnUnselect: messageInput
                 }
             }
@@ -90,7 +86,6 @@ Column {
                         font.bold: true
                         wrapMode: Text.Wrap
                         text: attachment.title
-                        onLinkActivated: linkClicked(link)
                         itemFocusOnUnselect: messageInput
                     }
 
@@ -102,14 +97,15 @@ Column {
                         text: attachment.text
                         itemFocusOnUnselect: messageInput
                         wrapMode: Text.Wrap
-                        onLinkActivated: linkClicked(link)
                     }
                 }
 
                 Image {
                     visible: attachment !== null && attachment.thumb_url.toString().length > 0
                     source: visible ? "image://emoji/slack/" + attachment.thumb_url : ""
-                    sourceSize: Qt.size(Theme.avatarSize, Theme.avatarSize/ (attachment.thumb_size.width / attachment.thumb_size.height))
+                    sourceSize: (attachment !== null && attachment.thumb_size.width > 0 && attachment.thumb_size.height > 0)
+                                ? Qt.size(Theme.avatarSize, Theme.avatarSize / (attachment.thumb_size.width / attachment.thumb_size.height))
+                                : Qt.size(Theme.avatarSize, Theme.avatarSize)
                 }
             }
 
@@ -127,11 +123,12 @@ Column {
                 readonly property real src_height: isVideo && isThumb ? attachment.thumb_size.height : attachment.imageSize.height
 
                 width: src_width - Theme.paddingLarge * 4  > 640 ? 640 : src_width
-                height: width / (src_width / src_height)
+                height: (src_width > 0 && src_height > 0) ? width / (src_width / src_height) : 0
 
                 AnimatedImage {
                     anchors.fill: parent
                     visible: !imgRoot.isVideo && attachment !== null && imgRoot.isImage
+                    playing: visible && Qt.application.state === Qt.ApplicationActive
 
                     asynchronous: true
                     fillMode: Image.PreserveAspectFit
@@ -166,7 +163,7 @@ Column {
 
                     Connections {
                         target: youtubeParser
-                        onUrlParsed: {
+                        function onUrlParsed(videoId, playUrl) {
                             if (youtubeLoader.videoId == videoId) {
                                 console.log("youtube video parsed:", videoId, attachment.from_url)
                                 expirationTimer.interval = youtubeParser.expiredIn(youtubeLoader.videoId)*1000

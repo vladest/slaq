@@ -1,5 +1,5 @@
-import QtQuick 2.11
-import QtQuick.Controls 2.4
+import QtQuick
+import QtQuick.Controls
 
 import ".."
 
@@ -16,7 +16,8 @@ Dialog {
 
     modal: true
     contentItem: Rectangle {
-        width: label.implicitWidth
+        implicitWidth: label.implicitWidth
+        implicitHeight: label.implicitHeight
         color: palette.base
         Label {
             id: label

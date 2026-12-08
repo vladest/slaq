@@ -22,19 +22,17 @@ class EmojiInfo;
 namespace {
 inline quint64 slackTsToInternalTs(const QString& slackts) {
     quint64 dt = 0;
-    int ts_extra = 0;
-    QStringList ts_ = slackts.split(".", QString::SkipEmptyParts);
+    quint32 ts_extra = 0;
+    const QStringList ts_ = slackts.split(QLatin1Char('.'), Qt::SkipEmptyParts);
     if (ts_.size() >= 1) {
         dt = ts_.at(0).toULongLong();
-        if (ts_.size() == 2) {
-            ts_extra = ts_.at(1).toInt();
+        if (ts_.size() >= 2) {
+            ts_extra = ts_.at(1).toUInt();
         }
     } else {
-        dt = slackts.toLongLong();
+        dt = slackts.toULongLong();
     }
-    // code unix epoh to 1st 32 bits
-    dt = (dt << 32) | ts_extra;
-    return dt;
+    return (dt << 32) | static_cast<quint64>(ts_extra);
 }
 
 inline QString internalTsToSlackTs(quint64 dt) {
@@ -51,8 +49,8 @@ inline QDateTime internalTsToDateTime(quint64 dt) {
 }
 
 inline quint64 internalTsDiff(quint64 ts1, quint64 ts2) {
-    qint64 _diff = ts2 - ts1;
-    return (qAbs(_diff) >> 32)*1000;
+    const quint64 diff = (ts1 >= ts2) ? (ts1 - ts2) : (ts2 - ts1);
+    return (diff >> 32) * 1000ULL;
 }
 
 static int compareSlackTs(quint64 ts1, quint64 ts2) {
@@ -68,6 +66,7 @@ class Reaction : public QObject
     Q_OBJECT
 
     Q_PROPERTY(QStringList users MEMBER m_users NOTIFY usersChanged)
+    Q_PROPERTY(QStringList userIds MEMBER m_userIds NOTIFY usersChanged)
     Q_PROPERTY(QString name READ name CONSTANT)
     Q_PROPERTY(int usersCount READ usersCount NOTIFY usersChanged)
     Q_PROPERTY(EmojiInfo* emojiInfo MEMBER m_emojiInfo CONSTANT)
@@ -235,6 +234,7 @@ class FileShare: public QObject {
 
 public:
     FileShare(QObject* parent = nullptr);
+    ~FileShare() override;
     void setData(const QJsonObject &data);
 
     enum FileShareModes {
@@ -296,7 +296,12 @@ public:
 
 struct Message {
     Message() = default;
-    ~Message() = default;
+    ~Message() {
+        qDeleteAll(reactions);
+        qDeleteAll(attachments);
+        qDeleteAll(fileshares);
+        qDeleteAll(replies);
+    }
     void setData(const QJsonObject &data);
 
     QString text;
@@ -323,6 +328,8 @@ struct Message {
     QList<QObject*> attachments;
     QList<QObject*> fileshares;
     QList<QObject*> replies;
+    int replyCount { 0 };
+    QString latestReplyTs;
 
     bool isChanged { false };
     bool isStarred { false };
@@ -361,6 +368,7 @@ public:
         OriginalText,
         User,
         Time,
+        DateString,
         Timestamp,
         SlackTimestamp,
         Attachments,
@@ -375,13 +383,14 @@ public:
         SearchUserName,
         SearchPermalink,
         ThreadReplies,
+        ThreadReplyCount,
         ThreadRepliesModel,
         ThreadIsParentMessage,
         ThreadTs
     };
 
     MessageListModel(QObject *parent, UsersModel *usersModel, const QString& channelId, bool isThreadModel = false);
-    ~MessageListModel() override = default;
+    ~MessageListModel() override;
 
     int rowCount(const QModelIndex &parent) const override;
     QVariant data(const QModelIndex &index, int role) const override;
@@ -416,6 +425,7 @@ public slots:
     // to provide for channel history in case if history fetched after new messages comes via RTM
     // avoid duplicates
     QString firstMessageTs() const;
+    QString latestMessageTs() const;
     bool isThreadModel() const;
     MessageListModel* createThread(Message* parentMessage);
     void processChildMessage(Message *message);
@@ -445,9 +455,6 @@ private:
     QMap<QString, QSharedPointer<MessageListModel>> m_MessageThreads;
 
     QString m_channelId;
-    MessageFormatter m_formatter;
-    QRegularExpression m_newUserPattern;
-    QRegularExpression m_existingUserPattern;
     bool m_hasMore { false }; //indicator if there is more data in the channel's history
     bool m_isThreadModel { false };
     bool m_historyLoaded { false };

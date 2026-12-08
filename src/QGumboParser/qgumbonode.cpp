@@ -116,10 +116,10 @@ QGumboNodes QGumboNode::getElementsByClassName(const QString& name) const
         GumboAttribute* attr = gumbo_get_attribute(&node->v.element.attributes, CLASS_ATTRIBUTE);
         if (attr) {
             const QString value = QString::fromUtf8(attr->value);
-            const QVector<QStringRef> parts =
-                    value.splitRef(QChar(' '), QString::SkipEmptyParts, Qt::CaseInsensitive);
+            const auto parts =
+                    QStringView(value).split(QChar(' '), Qt::SkipEmptyParts, Qt::CaseInsensitive);
 
-            for (const QStringRef& part: parts) {
+            for (const QStringView& part: parts) {
                 if (part.compare(name, Qt::CaseInsensitive) == 0) {
                     nodes.emplace_back(QGumboNode(node));
                     break;
@@ -216,9 +216,10 @@ QString QGumboNode::outerHtml() const
         const auto& elem = ptr_->v.element;
         const auto& tag = elem.original_tag;
         if (tag.data && tag.length) {
-            int lenght = elem.end_pos.offset - elem.start_pos.offset + elem.original_end_tag.length;
-            //Q_ASSERT(lenght > 0);
-            text = QString::fromUtf8(tag.data, lenght);
+            const int lenght = static_cast<int>(elem.end_pos.offset) - static_cast<int>(elem.start_pos.offset) + static_cast<int>(elem.original_end_tag.length);
+            if (lenght > 0) {
+                text = QString::fromUtf8(tag.data, lenght);
+            }
         }
         break;
     }
@@ -263,7 +264,7 @@ QStringList QGumboNode::classList() const
     GumboAttribute* attr = gumbo_get_attribute(&ptr_->v.element.attributes, CLASS_ATTRIBUTE);
     if (attr) {
         QString values = QString::fromUtf8(attr->value);
-        return values.split(u8" ", QString::SkipEmptyParts, Qt::CaseInsensitive);
+        return values.split(QLatin1Char(' '), Qt::SkipEmptyParts, Qt::CaseInsensitive);
     }
 
     return QStringList();

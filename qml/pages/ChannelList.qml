@@ -1,6 +1,7 @@
-import QtQuick 2.11
-import QtQuick.Controls 2.4
-import QtQuick.Layouts 1.3
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import SortFilterProxyModel 0.2 as SFPM
 import ".."
 import "../components"
 
@@ -21,7 +22,7 @@ Page {
 
     Connections {
         target: SlackClient
-        onUsersModelChanged: {
+        function onUsersModelChanged(teamId, usersModel) {
             if (teamId === teamRoot.teamId) {
                 selfUser = SlackClient.selfUser(teamRoot.teamId)
                 console.log("got user", selfUser)
@@ -76,7 +77,7 @@ Page {
             id: button
             bgSizeW: Theme.headerSize + Theme.paddingMedium
             bgSizeH: Theme.headerSize + Theme.paddingMedium
-            source: selfUser != null ? "image://emoji/slack/" + selfUser.avatarUrl : ""
+            source: selfUser != null && selfUser.avatarUrl.toString().length > 0 ? "image://emoji/slack/" + selfUser.avatarUrl : ""
             onClicked: {
                 userMenu.open()
             }
@@ -97,7 +98,13 @@ Page {
                 EmojiRoundButton {
                     text: "📂"
                     padding: 0
-                    radius: Theme.headerSize/2
+                    Layout.preferredWidth: 36
+                    Layout.preferredHeight: 36
+                    iconPixelSize: 20
+                    radius: 18
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 400
+                    ToolTip.text: qsTr("Shared files")
                     onClicked: {
                         filesSharesList.open()
                     }
@@ -121,8 +128,17 @@ Page {
         }
     }
 
+    SFPM.SortFilterProxyModel {
+        id: openChannelsProxy
+        sourceModel: channelModel
+        filters: SFPM.ValueFilter {
+            roleName: "IsOpen"
+            value: true
+        }
+    }
+
     ChannelListView {
-        model: channelModel
+        model: openChannelsProxy
         anchors.fill: parent
     }
 }

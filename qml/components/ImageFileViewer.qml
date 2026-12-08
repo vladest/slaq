@@ -1,6 +1,5 @@
-import QtQuick 2.11
-import QtQuick.Controls 2.4
-import Qt.labs.platform 1.0 as Platform
+import QtQuick
+import QtQuick.Controls
 import ".."
 
 Item {
@@ -28,7 +27,7 @@ Item {
         asynchronous: true
         fillMode: Image.PreserveAspectFit
         visible: imageItem.expanded
-        playing: imageItem.expanded
+        playing: imageItem.expanded && Qt.application.state === Qt.ApplicationActive
         cache: false
         smooth: true
     }
