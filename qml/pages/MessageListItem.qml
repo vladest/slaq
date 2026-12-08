@@ -291,9 +291,13 @@ MouseArea {
                 height: active ? Math.round(width * 9 / 16) : 0
                 sourceComponent: YoutubePreviewCard {
                     youtubeId: bareYoutubeLoader.bareVideoId
-                    activeChannel: typeof teamRoot !== "undefined" && typeof channel !== "undefined" && channel != null
-                                   ? (teamRoot.currentChannelId === channel.id && teamId === teamsSwipe.currentItem.item.teamId)
-                                   : true
+                    activeChannel: (typeof teamRoot === "undefined" || typeof channel === "undefined")
+                                   ? true
+                                   : (teamRoot != null && channel != null
+                                      && typeof teamsSwipe !== "undefined" && teamsSwipe != null
+                                      && teamsSwipe.currentItem != null && teamsSwipe.currentItem.item != null
+                                      && teamRoot.currentChannelId === channel.id
+                                      && teamId === teamsSwipe.currentItem.item.teamId)
                 }
             }
         }

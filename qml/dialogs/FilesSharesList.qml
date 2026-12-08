@@ -21,7 +21,8 @@ Drawer {
     height: window.height - Theme.paddingMedium
     property int currentPage: -1
     property int totalPages: -1
-    property string teamId: teamsSwipe.currentItem !== null ? teamsSwipe.currentItem.item.teamId : ""
+    property string teamId: (teamsSwipe.currentItem !== null && teamsSwipe.currentItem.item !== null)
+                            ? teamsSwipe.currentItem.item.teamId : ""
     property User selfUser: null
     onTeamIdChanged: listView.model = undefined
 

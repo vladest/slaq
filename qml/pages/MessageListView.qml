@@ -37,7 +37,7 @@ ListView {
     }
 
     function forceMarkLatest() {
-        if (atBottom) {
+        if (atBottom && channelRoot != null && channelRoot.channel != null && teamRoot != null) {
             console.log("mark latest", count, channelRoot.channel.name, atBottom)
             currentIndex = 0
             markedReadInSession = true

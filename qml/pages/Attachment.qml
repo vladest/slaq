@@ -176,9 +176,13 @@ Column {
                     videoTitle: attachment != null ? attachment.title : ""
                     watchUrl: imgRoot.youtubeWatchUrl
                     thumbUrl: imgRoot.youtubeThumbUrl
-                    activeChannel: typeof teamRoot !== "undefined" && typeof channel !== "undefined" && channel != null
-                                   ? (teamRoot.currentChannelId === channel.id && teamId === teamsSwipe.currentItem.item.teamId)
-                                   : true
+                    activeChannel: (typeof teamRoot === "undefined" || typeof channel === "undefined")
+                                   ? true
+                                   : (teamRoot != null && channel != null
+                                      && typeof teamsSwipe !== "undefined" && teamsSwipe != null
+                                      && teamsSwipe.currentItem != null && teamsSwipe.currentItem.item != null
+                                      && teamRoot.currentChannelId === channel.id
+                                      && teamId === teamsSwipe.currentItem.item.teamId)
                 }
             }
         }

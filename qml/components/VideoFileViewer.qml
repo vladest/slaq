@@ -73,12 +73,12 @@ Item {
             muted: videoItem.muted
         }
         videoOutput: voutput
-        onPositionChanged: {
+        onPositionChanged: function(position) {
             if (!slider.pressed) {
                 slider.value = position
             }
         }
-        onDurationChanged: {
+        onDurationChanged: function(duration) {
             if (duration > 0) {
                 slider.enabled = true
                 slider.to = duration

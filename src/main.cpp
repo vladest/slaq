@@ -11,6 +11,7 @@
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QWindow>
+#include <memory>
 
 #include "slackclient.h"
 #include "slackoauthmanager.h"
@@ -83,8 +84,8 @@ int main(int argc, char *argv[])
         ImagesCache::instance()->setEmojiFontFamily(emojiFamilies.constFirst());
     }
 
-    QQmlApplicationEngine engine;
-    engine.setNetworkAccessManagerFactory(new NetworkAccessManagerFactory());
+    auto engine = std::make_unique<QQmlApplicationEngine>();
+    engine->setNetworkAccessManagerFactory(new NetworkAccessManagerFactory());
 
     qDebug() << "GUI thread" << QThread::currentThread();
     qRegisterMetaType<SlackTeamClient*>("SlackClient*");
@@ -132,18 +133,18 @@ int main(int argc, char *argv[])
         QStringLiteral("Universal"),
         QStringLiteral("FluentWinUI3")
     };
-    engine.rootContext()->setContextProperty("availableStyles", availableStyles);
+    engine->rootContext()->setContextProperty("availableStyles", availableStyles);
     //instantiate ImageCache
-    engine.rootContext()->setContextProperty(QStringLiteral("ImagesCache"), ImagesCache::instance());
-    engine.addImageProvider(QStringLiteral("emoji"), new EmojiProvider);
-    engine.rootContext()->setContextProperty(QStringLiteral("emojiCategoriesModel"),
-                                             ImagesCache::instance()->emojiCategoriesModel());
+    engine->rootContext()->setContextProperty(QStringLiteral("ImagesCache"), ImagesCache::instance());
+    engine->addImageProvider(QStringLiteral("emoji"), new EmojiProvider);
+    engine->rootContext()->setContextProperty(QStringLiteral("emojiCategoriesModel"),
+                                              ImagesCache::instance()->emojiCategoriesModel());
     QPointer<SlackClientThreadSpawner> _slackThread = new SlackClientThreadSpawner(qApp);
 
-    engine.rootContext()->setContextProperty(QStringLiteral("SlackClient"), _slackThread);
-    engine.rootContext()->setContextProperty(QStringLiteral("SlackOAuth"), _slackThread->oauthManager());
-    engine.rootContext()->setContextProperty(QStringLiteral("teamsModel"), _slackThread->teamsModel());
-    engine.rootContext()->setContextProperty(QStringLiteral("SlackConfig"), SlackConfig::instance());
+    engine->rootContext()->setContextProperty(QStringLiteral("SlackClient"), _slackThread);
+    engine->rootContext()->setContextProperty(QStringLiteral("SlackOAuth"), _slackThread->oauthManager());
+    engine->rootContext()->setContextProperty(QStringLiteral("teamsModel"), _slackThread->teamsModel());
+    engine->rootContext()->setContextProperty(QStringLiteral("SlackConfig"), SlackConfig::instance());
     _slackThread->start();
 
     // Listen for custom URI scheme OAuth callbacks forwarded by secondary launches.
@@ -155,10 +156,10 @@ int main(int argc, char *argv[])
             while (QLocalSocket *client = oauthIpcServer.nextPendingConnection()) {
                 QObject::connect(client, &QLocalSocket::readyRead, &app, [&, client]() {
                     const QByteArray payload = client->read(8192).trimmed();
-                    if (!payload.isEmpty() && _slackThread) {
+                    if (!payload.isEmpty() && _slackThread && engine) {
                         const QUrl redirectUrl = QUrl::fromEncoded(payload);
                         if (_slackThread->handleOAuthRedirectUrl(redirectUrl)) {
-                            for (QObject *root : engine.rootObjects()) {
+                            for (QObject *root : engine->rootObjects()) {
                                 if (auto *win = qobject_cast<QWindow *>(root)) {
                                     win->showNormal();
                                     win->raise();
@@ -173,9 +174,6 @@ int main(int argc, char *argv[])
         });
     }
 
-    QObject::connect(&app, &QCoreApplication::aboutToQuit, [&]() {
-        _slackThread->quit();
-    });
     //    NotificationListener* listener = new NotificationListener(&engine);
     //    new DBusAdaptor(listener);
     //    QDBusConnection connection = QDBusConnection::sessionBus();
@@ -185,18 +183,28 @@ int main(int argc, char *argv[])
     DownloadManager downloadManager;
     FileModel fileModel;
     YoutubeVideoUrlParser youtubeParser;
-    engine.rootContext()->setContextProperty(QStringLiteral("fileModel"), &fileModel);
-    engine.rootContext()->setContextProperty(QStringLiteral("downloadManager"), &downloadManager);
-    engine.rootContext()->setContextProperty(QStringLiteral("youtubeParser"), &youtubeParser);
-    engine.load(QUrl(QStringLiteral("qrc:/qml/main.qml")));
-    if (engine.rootObjects().isEmpty()) {
+    engine->rootContext()->setContextProperty(QStringLiteral("fileModel"), &fileModel);
+    engine->rootContext()->setContextProperty(QStringLiteral("downloadManager"), &downloadManager);
+    engine->rootContext()->setContextProperty(QStringLiteral("youtubeParser"), &youtubeParser);
+    engine->load(QUrl(QStringLiteral("qrc:/qml/main.qml")));
+    if (engine->rootObjects().isEmpty()) {
         qWarning() << "No root objects?";
         //        return 1;
     }
 
     int ret = app.exec();
+
+    // Close and destroy the entire QML UI before tearing down C++ backend objects and worker threads,
+    // preventing QML bindings from evaluating against already-destroyed context properties on exit.
+    oauthIpcServer.close();
+    engine.reset();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    QCoreApplication::processEvents();
+
     if (_slackThread) {
+        _slackThread->quit();
         _slackThread->wait();
+        delete _slackThread;
     }
     return ret;
 }
