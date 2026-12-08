@@ -117,6 +117,7 @@ public slots:
     //channels
     void createChat(const QString& teamId, const QString &channelName, bool isPrivate);
     void markChannel(const QString& teamId, ChatsModel::ChatType type, const QString& channelId, quint64 time = 0);
+    void setConversationStar(const QString &teamId, const QString &id, bool starred);
     void joinChannel(const QString& teamId, const QString& channelId);
     void leaveChannel(const QString& teamId, const QString& channelId);
     void archiveChannel(const QString& teamId, const QString& channelId);

@@ -208,6 +208,10 @@ void SlackEmbeddedLogin::startWebKitGtkHelper(const QUrl &loginUrl, const QStrin
             }
         }
 
+        if (obj.value(QStringLiteral("browserOAuth")).toBool()) {
+            emit browserOAuthRequested();
+            return;
+        }
         if (obj.value(QStringLiteral("cancelled")).toBool(false)) {
             emit cancelled();
             return;
@@ -236,9 +240,6 @@ void SlackEmbeddedLogin::startQtWebEngine(const QUrl &loginUrl, const QString &w
 
     // Off-the-record ephemeral profile
     m_webProfile = new QWebEngineProfile(this);
-    m_webProfile->setHttpUserAgent(
-        QStringLiteral("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"));
-
     connect(m_webProfile->cookieStore(), &QWebEngineCookieStore::cookieAdded,
             this, [this](const QNetworkCookie &cookie) {
         if (!m_running) {

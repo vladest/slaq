@@ -146,6 +146,8 @@ private:
     bool m_selectByMouse;
     SelectionMode m_mouseSelectionMode;
     bool m_persistentSelection;
+    QString m_sourceText;
+    QList<QMetaObject::Connection> m_mentionConnections;
     ChatsModel* m_chat {nullptr};
 
 private:

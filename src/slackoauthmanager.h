@@ -129,6 +129,7 @@ public:
     Q_INVOKABLE void resetDefaultScopes();
 
 signals:
+    void browserOAuthRequested();
     void authenticatingChanged();
     void resolvingDomainChanged();
     void workspaceResolvedChanged();

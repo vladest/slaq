@@ -37,7 +37,8 @@ public:
         Presence,
         PresenceIcon,
         Section,
-        LastUpdated
+        LastUpdated,
+        IsStarred
     };
 
     enum ChatType {
@@ -66,6 +67,7 @@ public:
 
     Q_INVOKABLE MessageListModel *messages(const QString &id);
     UsersModel *members(const QString &id);
+    Q_INVOKABLE SlackUser *mentionUser(const QString &id) { return m_networkUsers ? m_networkUsers->user(id).data() : nullptr; }
     UsersModel *users() { return m_networkUsers; }
     Chat* chat(const QString &id);
     Chat* chat(int row);
@@ -79,7 +81,15 @@ public:
     int unreadsInNull(ChatsModel::ChatType type, bool personal);
     int unreadsInNullChannel(const QString &channelId, bool personal);
 
+    void setStarredConversations(const QSet<QString> &ids);
     QStringList getChatIds() const;
+    QString userGroupName(const QString &id) const { return m_userGroups.value(id); }
+    void setUserGroups(const QJsonArray &groups);
+
+signals:
+    void userGroupsChanged();
+
+public:
 
     void requestMissedMessages(const QString &lastChannel);
 public slots:
@@ -89,6 +99,8 @@ private:
     void rebuildRowIndex();
 
 private:
+    QSet<QString> m_starred;
+    QHash<QString, QString> m_userGroups;
     QMap<QString, Chat*> m_chats;
     QStringList m_chatIds;
     QHash<QString, int> m_rowById;

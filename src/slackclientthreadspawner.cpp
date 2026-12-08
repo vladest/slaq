@@ -268,6 +268,13 @@ void SlackClientThreadSpawner::markChannel(const QString& teamId, ChatsModel::Ch
                               Q_ARG(quint64, time));
 }
 
+void SlackClientThreadSpawner::setConversationStar(const QString &teamId, const QString &id, bool starred)
+{
+    if (auto *client = slackClient(teamId))
+        QMetaObject::invokeMethod(client, [client, id, starred] { client->setConversationStar(id, starred); },
+                                  Qt::QueuedConnection);
+}
+
 void SlackClientThreadSpawner::joinChannel(const QString& teamId, const QString &channelId)
 {
     SlackTeamClient* _slackClient = slackClient(teamId);

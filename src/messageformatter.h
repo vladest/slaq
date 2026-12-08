@@ -16,7 +16,7 @@ public:
     void replaceTargetInfo(QString &message);
     void replaceChannelInfo(ChatsModel *chatModel, QString &message);
     void replaceSpecialCharacters(QString &message);
-    static void replaceLinks(ChatsModel *chatModel, QString &message);
+    static void replaceLinks(ChatsModel *chatModel, QString &message, QList<SlackUser *> *mentions = nullptr);
     void replaceMarkdown(QString &message);
     static void replaceEmoji(QString &message);
     static void replaceTextEmoji(QString &message);

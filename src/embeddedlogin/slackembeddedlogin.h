@@ -29,6 +29,7 @@ public:
 
 signals:
     void credentialsCaptured(const QString &token, const QString &cookie, const QString &domain);
+    void browserOAuthRequested();
     void cancelled();
     void failed(const QString &errorMessage);
 

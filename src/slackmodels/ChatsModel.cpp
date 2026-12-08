@@ -21,6 +21,24 @@ ChatsModel::~ChatsModel()
     m_rowById.clear();
 }
 
+void ChatsModel::setUserGroups(const QJsonArray &groups)
+{
+    QHash<QString, QString> names;
+    for (const auto &entry : groups) {
+        const QJsonObject group = entry.toObject();
+        const QString id = group.value(QStringLiteral("id")).toString();
+        QString name = group.value(QStringLiteral("name")).toString().trimmed();
+        if (name.isEmpty())
+            name = group.value(QStringLiteral("handle")).toString();
+        if (!id.isEmpty() && !name.isEmpty())
+            names.insert(id, name);
+    }
+    if (names != m_userGroups) {
+        m_userGroups.swap(names);
+        emit userGroupsChanged();
+    }
+}
+
 void ChatsModel::rebuildRowIndex()
 {
     m_rowById.clear();
@@ -31,6 +49,8 @@ void ChatsModel::rebuildRowIndex()
 }
 
 QString ChatsModel::getSectionName(Chat* chat) const {
+    if (m_starred.contains(chat->id))
+        return tr("Starred");
     switch (chat->type) {
     case Channel:
     case Group:
@@ -111,6 +131,8 @@ QVariant ChatsModel::data(const QModelIndex &index, int role) const
         return chat->type;
     case Name:
         return chat->readableName.isEmpty() ? chat->name : chat->readableName;
+    case IsStarred:
+        return m_starred.contains(chat->id);
     case IsOpen:
         return chat->isOpen;
     case IsGeneral:
@@ -179,6 +201,7 @@ QHash<int, QByteArray> ChatsModel::roleNames() const
     names[Id] = "Id";
     names[Type] = "Type";
     names[Name] = "Name";
+    names[IsStarred] = "IsStarred";
     names[IsOpen] = "IsOpen";
     names[IsGeneral] = "IsGeneral";
     names[LastRead] = "LastRead";
@@ -388,6 +411,20 @@ void ChatsModel::chatChanged(Chat *chat, bool resort)
     }
 }
 
+void ChatsModel::setStarredConversations(const QSet<QString> &ids)
+{
+    if (ids == m_starred)
+        return;
+    const auto changed = (ids - m_starred) | (m_starred - ids);
+    m_starred = ids;
+    sortChats();
+    for (const QString &id : changed) {
+        const int row = m_rowById.value(id, -1);
+        if (row >= 0)
+            emit dataChanged(index(row), index(row), {Section, IsStarred});
+    }
+}
+
 void ChatsModel::sortChats()
 {
     if (m_chatIds.size() <= 1) {
@@ -407,6 +444,9 @@ void ChatsModel::sortChats()
         if (rhs == nullptr) {
             return true;
         }
+
+        if (m_starred.contains(lhsId) != m_starred.contains(rhsId))
+            return m_starred.contains(lhsId);
 
         const bool lhsIsChannel = (lhs->type == ChatsModel::Channel || lhs->type == ChatsModel::Group);
         const bool rhsIsChannel = (rhs->type == ChatsModel::Channel || rhs->type == ChatsModel::Group);

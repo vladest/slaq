@@ -130,6 +130,10 @@ Page {
 
     SFPM.SortFilterProxyModel {
         id: openChannelsProxy
+        filterRoleName: "Name"
+        filterPatternSyntax: SFPM.SortFilterProxyModel.FixedString
+        filterCaseSensitivity: Qt.CaseInsensitive
+        filterPattern: conversationFilter.text.trim().replace(/^#/, "")
         sourceModel: channelModel
         filters: SFPM.ValueFilter {
             roleName: "IsOpen"
@@ -137,8 +141,19 @@ Page {
         }
     }
 
+    TextField {
+        id: conversationFilter
+        anchors.top: parent.top
+        width: parent.width
+        placeholderText: qsTr("Find a conversation…")
+        Accessible.name: placeholderText
+        Keys.onEscapePressed: clear()
+    }
+
     ChannelListView {
         model: openChannelsProxy
-        anchors.fill: parent
+        anchors.top: conversationFilter.bottom
+        anchors.bottom: parent.bottom
+        width: parent.width
     }
 }

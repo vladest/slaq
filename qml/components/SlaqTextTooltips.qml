@@ -9,6 +9,13 @@ SlackText {
     selectByMouse: true
     onLinkActivated: function(link) { handleLink(link) }
     onLinkHovered: function(link, x, y) {
+        const mention = /^slaq:\/\/user\/([UW][A-Z0-9]+)$/.exec(link)
+        if (mention && chat) {
+            msgToolTip.close()
+            mentionProfileCard.showFor(slaqText, chat.mentionUser(mention[1]), x, y)
+            return
+        }
+        mentionProfileCard.leave(slaqText)
         if (link !== "") {
             msgToolTip.text = link
             var coord = mapToItem(teamsSwipe, x, y)

@@ -161,6 +161,11 @@ SlackOAuthManager::SlackOAuthManager(QNetworkAccessManager *nam, QObject *parent
         setStatusMessage(tr("Session captured! Verifying with Slack..."));
         signInWithSessionToken(token, cookie, domain.isEmpty() ? m_lastWorkspaceDomain : domain);
     });
+    connect(m_embeddedLogin, &SlackEmbeddedLogin::browserOAuthRequested, this, [this] {
+        setAuthenticating(false);
+        setStatusMessage(tr("Browser OAuth requires a Slack app client ID."));
+        emit browserOAuthRequested();
+    });
     connect(m_embeddedLogin, &SlackEmbeddedLogin::cancelled,
             this, [this]() {
         setAuthenticating(false);
@@ -186,7 +191,7 @@ QString SlackOAuthManager::defaultUserScopes()
         "groups:read,groups:history,groups:write,"
         "im:read,im:history,im:write,"
         "mpim:read,mpim:history,mpim:write,"
-        "chat:write,users:read,users:read.email,"
+        "chat:write,users:read,users:read.email,usergroups:read,stars:read,stars:write,"
         "users.profile:read,users.profile:write,users:write,"
         "team:read,emoji:read,reactions:read,reactions:write,"
         "files:read,files:write,search:read,dnd:read,dnd:write");

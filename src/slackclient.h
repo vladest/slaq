@@ -137,6 +137,7 @@ public slots:
 
     void createChat(const QString &channelName, bool isPrivate);
     void markChannel(ChatsModel::ChatType type, const QString& channelId, quint64 time = 0);
+    void setConversationStar(const QString &id, bool starred);
     void joinChannel(const QString& channelId);
     void leaveChannel(const QString& channelId);
     void archiveChannel(const QString& channelId);
@@ -230,6 +231,16 @@ private:
 
     bool isOk(const QNetworkReply *reply);
     bool isError(QJsonObject &data);
+    void loadConversationStars(const QString &cursor = {});
+    void applyConversationStar(const QString &id, bool starred);
+    void publishConversationStars();
+    QSet<QString> m_conversationStars;
+    QSet<QString> m_loadingStars;
+    QHash<QString, bool> m_starChanges;
+    quint64 m_starGeneration = 0;
+    bool m_loadingStarList = false;
+    void requestUserGroups();
+    quint64 m_userGroupRequest = 0;
     QJsonObject getResult(QNetworkReply *reply);
 
     void parseMessageUpdate(const QJsonObject& message);

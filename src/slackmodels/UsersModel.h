@@ -18,6 +18,7 @@ class SlackUser : public QObject
     Q_PROPERTY(QString userId MEMBER m_userId CONSTANT)
     Q_PROPERTY(QString botId MEMBER m_botId CONSTANT)
     Q_PROPERTY(QString appId MEMBER m_appId CONSTANT)
+    Q_PROPERTY(QVariantMap profileDetails READ profileDetails NOTIFY profileDetailsChanged)
     Q_PROPERTY(QString username READ username WRITE setUsername NOTIFY usernameChanged)
     Q_PROPERTY(QString fullName READ fullName WRITE setFullName NOTIFY fullNameChanged)
     Q_PROPERTY(QString firstName READ firstName WRITE setFirstName NOTIFY firstNameChanged)
@@ -53,6 +54,7 @@ public:
     Presence presence();
 
     const QString &userId() { return m_userId; }
+    QVariantMap profileDetails() const { return m_profileDetails; }
     QString username() const;
     QString fullName() const;
     QUrl avatarUrl() const;
@@ -86,6 +88,7 @@ public slots:
     void setFullName(QString fullName);
 
 signals:
+    void profileDetailsChanged();
     void presenceChanged();
     void selectedChanged(bool selected);
     void avatarChanged(QUrl avatarUrl);
@@ -100,6 +103,7 @@ signals:
     void colorChanged(QColor color);
 
 private:
+    QVariantMap m_profileDetails;
     QString m_userId;
     QString m_botId;
     QString m_appId;

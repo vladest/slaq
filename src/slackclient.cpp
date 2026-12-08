@@ -93,6 +93,16 @@ SlackTeamClient::~SlackTeamClient() {
     }
 }
 
+static QString starConversationId(const QJsonObject &item)
+{
+    const QString type = item.value(QStringLiteral("type")).toString();
+    if (type == QStringLiteral("group"))
+        return item.value(QStringLiteral("group")).toString(item.value(QStringLiteral("channel")).toString());
+    if (type == QStringLiteral("channel") || type == QStringLiteral("im"))
+        return item.value(QStringLiteral("channel")).toString();
+    return {};
+}
+
 void SlackTeamClient::startConnections()
 {
     networkAccessManager = new QNetworkAccessManager(this);
@@ -286,6 +296,16 @@ void SlackTeamClient::handleStreamMessage(const QJsonObject& message)
         emit userTyping(m_teamInfo.teamId(),
                         message.value(QStringLiteral("channel")).toString(),
                         userName(message.value(QStringLiteral("user")).toString()));
+    } else if (type == QStringLiteral("user_interaction_changed") ||
+               type == QStringLiteral("clear_megaphone_notification")) {
+        // Slack UI education and badge state.
+        return;
+    } else if (type == QStringLiteral("star_added") || type == QStringLiteral("star_removed")) {
+        if (message.value(QStringLiteral("user")).toString() == m_teamInfo.selfId())
+            applyConversationStar(starConversationId(message.value(QStringLiteral("item")).toObject()),
+                                  type == QStringLiteral("star_added"));
+    } else if (type == QStringLiteral("subteam_created") || type == QStringLiteral("subteam_updated")) {
+        requestUserGroups();
     } else if (type == QStringLiteral("user_change")) {
         QPointer<SlackTeamClient> self(this);
         QMetaObject::invokeMethod(qApp, [self, message] {
@@ -991,6 +1011,7 @@ void SlackTeamClient::handleTestLoginReply()
     }
     requestTeamInfo();
     requestConversationsList(QString(), true);
+    requestUserGroups();
     requestUsersList(QString());
     requestTeamEmojis();
 
@@ -1152,6 +1173,7 @@ void SlackTeamClient::handleStartReply()
 
     m_teamInfo.parseSelfData(data.value("self").toObject());
     //subscribe on self presence events
+    loadConversationStars();
     requestPresence(m_teamInfo.selfId());
     requestUserInfoById(m_teamInfo.selfId());
 
@@ -1262,6 +1284,87 @@ QString SlackTeamClient::historyMethod(const ChatsModel::ChatType type)
     } else {
         return QStringLiteral("");
     }
+}
+
+void SlackTeamClient::publishConversationStars()
+{
+    auto *model = m_teamInfo.chats();
+    QMetaObject::invokeMethod(model, [model, ids = m_conversationStars] {
+        model->setStarredConversations(ids);
+    }, Qt::QueuedConnection);
+}
+
+void SlackTeamClient::applyConversationStar(const QString &id, bool starred)
+{
+    if (id.isEmpty())
+        return;
+    if (m_loadingStarList)
+        m_starChanges.insert(id, starred);
+    if (m_conversationStars.contains(id) == starred)
+        return;
+    if (starred)
+        m_conversationStars.insert(id);
+    else
+        m_conversationStars.remove(id);
+    publishConversationStars();
+}
+
+void SlackTeamClient::loadConversationStars(const QString &cursor)
+{
+    if (cursor.isEmpty()) {
+        ++m_starGeneration;
+        m_loadingStars.clear();
+        m_starChanges.clear();
+        m_loadingStarList = true;
+    }
+    QMap<QString, QString> params{{QStringLiteral("limit"), QStringLiteral("200")}};
+    if (!cursor.isEmpty())
+        params.insert(QStringLiteral("cursor"), cursor);
+    auto *reply = executeGet(QStringLiteral("stars.list"), params);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, generation = m_starGeneration] {
+        const auto data = getResult(reply);
+        reply->deleteLater();
+        if (generation != m_starGeneration)
+            return;
+        if (!data.value(QStringLiteral("ok")).toBool()) {
+            m_loadingStarList = false;
+            return;
+        }
+        for (const auto &item : data.value(QStringLiteral("items")).toArray()) {
+            const QString id = starConversationId(item.toObject());
+            if (!id.isEmpty())
+                m_loadingStars.insert(id);
+        }
+        const QString next = data.value(QStringLiteral("response_metadata")).toObject()
+                                 .value(QStringLiteral("next_cursor")).toString();
+        if (!next.isEmpty()) {
+            loadConversationStars(next);
+            return;
+        }
+        for (auto it = m_starChanges.cbegin(); it != m_starChanges.cend(); ++it) {
+            if (it.value())
+                m_loadingStars.insert(it.key());
+            else
+                m_loadingStars.remove(it.key());
+        }
+        m_loadingStarList = false;
+        m_conversationStars = std::move(m_loadingStars);
+        publishConversationStars();
+    });
+}
+
+void SlackTeamClient::setConversationStar(const QString &id, bool starred)
+{
+    auto *reply = executePost(starred ? QStringLiteral("stars.add") : QStringLiteral("stars.remove"),
+                              {{QStringLiteral("channel"), id}});
+    connect(reply, &QNetworkReply::finished, this, [this, reply, id, starred] {
+        auto data = getResult(reply);
+        reply->deleteLater();
+        const QString error = data.value(QStringLiteral("error")).toString();
+        if (error == (starred ? QStringLiteral("already_starred") : QStringLiteral("not_starred"))
+            || !isError(data))
+            applyConversationStar(id, starred);
+    });
 }
 
 void SlackTeamClient::joinChannel(const QString& channelId)
@@ -1408,6 +1511,26 @@ void SlackTeamClient::requestConversationMembers(const QString &channelId, const
     QNetworkReply *reply = executeGet(QStringLiteral("conversations.members"), params, channelId);
 
     connect(reply, &QNetworkReply::finished, this, &SlackTeamClient::handleConversationMembersReply);
+}
+
+void SlackTeamClient::requestUserGroups()
+{
+    const auto generation = ++m_userGroupRequest;
+    QNetworkReply *reply = executeGet(QStringLiteral("usergroups.list"),
+                                      {{QStringLiteral("include_disabled"), QStringLiteral("true")},
+                                       {QStringLiteral("team_id"), m_teamInfo.teamId()}});
+    connect(reply, &QNetworkReply::finished, this, [this, reply, generation] {
+        const QJsonObject result = getResult(reply);
+        reply->deleteLater();
+        if (generation != m_userGroupRequest || !result.value(QStringLiteral("ok")).toBool())
+            return;
+        const auto groups = result.value(QStringLiteral("usergroups"));
+        if (groups.isArray()) {
+            ChatsModel *chats = m_teamInfo.chats();
+            QMetaObject::invokeMethod(chats, [chats, groups] { chats->setUserGroups(groups.toArray()); },
+                                      Qt::QueuedConnection);
+        }
+    });
 }
 
 void SlackTeamClient::requestUsersList(const QString& cursor)

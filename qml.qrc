@@ -55,6 +55,7 @@
         <file>icons/slaq.png</file>
         <file>icons/slaq.svg</file>
         <file>qml/dialogs/UserDialog.qml</file>
+        <file>qml/components/MentionProfileCard.qml</file>
         <file>qml/components/UserStatusEmoji.qml</file>
         <file>icons/no-image.png</file>
         <file>qml/dialogs/ErrorMessageDialog.qml</file>

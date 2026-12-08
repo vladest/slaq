@@ -75,16 +75,42 @@ void SlackUser::setData(const QJsonObject &data)
     m_userId = data.value(QStringLiteral("id")).toString();
     m_isBot = data.value(QStringLiteral("is_bot")).toBool(false);
     const QJsonObject& profile = data.value(QStringLiteral("profile")).toObject();
-    m_fullName = data.value(QStringLiteral("real_name")).toString();
+    QString fullName = data.value(QStringLiteral("real_name")).toString();
+    if (fullName.isEmpty())
+        fullName = profile.value(QStringLiteral("real_name")).toString();
+    setFullName(fullName);
     setUsername(data.value(QStringLiteral("name")).toString());
-    if (m_fullName.isEmpty()) {
-        //qWarning() << "No full name set";
-        m_fullName = profile.value(QStringLiteral("real_name")).toString();
+    QVariantMap details;
+    for (const QString &field : {QStringLiteral("display_name"), QStringLiteral("title"), QStringLiteral("phone"),
+                                 QStringLiteral("pronouns"), QStringLiteral("skype")}) {
+        const QString value = profile.value(field).toString();
+        if (!value.isEmpty())
+            details.insert(field, value);
     }
-    setAvatarUrl(QUrl(profile.value(QStringLiteral("image_72")).toString()));
-    if (!m_avatarUrl.isValid()) {
-        //qWarning() << "No avatar URL";
+    details.insert(QStringLiteral("timezone"), data.value(QStringLiteral("tz")).toString());
+    QVariantList custom;
+    const QJsonObject fields = profile.value(QStringLiteral("fields")).toObject();
+    for (auto it = fields.begin(); it != fields.end(); ++it) {
+        const QJsonObject field = it.value().toObject();
+        const QString value = field.value(QStringLiteral("value")).toString();
+        if (!value.isEmpty())
+            custom.append(QVariantMap{{QStringLiteral("label"), field.value(QStringLiteral("label")).toString()},
+                                      {QStringLiteral("value"), value}});
     }
+    details.insert(QStringLiteral("custom"), custom);
+    if (m_profileDetails != details) {
+        m_profileDetails = details;
+        emit profileDetailsChanged();
+    }
+    QString avatar;
+    for (const QString &size : {QStringLiteral("image_72"), QStringLiteral("image_192"),
+                                QStringLiteral("image_512"), QStringLiteral("image_48"),
+                                QStringLiteral("image_original"), QStringLiteral("image_24")}) {
+        avatar = profile.value(size).toString();
+        if (!avatar.isEmpty())
+            break;
+    }
+    setAvatarUrl(QUrl(avatar));
     setStatusEmoji(profile.value(QStringLiteral("status_emoji")).toString());
     setStatus(profile.value(QStringLiteral("status_text")).toString());
     setFirstName(profile.value(QStringLiteral("first_name")).toString());
@@ -107,6 +133,12 @@ void SlackUser::setData(const QJsonObject &data)
 void SlackUser::copyData(const SlackUser &copy)
 {
     setUserId(copy.m_userId);
+    if (m_profileDetails != copy.m_profileDetails) {
+        m_profileDetails = copy.m_profileDetails;
+        emit profileDetailsChanged();
+    }
+    setFirstName(copy.m_firstName);
+    setLastName(copy.m_lastName);
     if (!copy.m_appId.isEmpty()) {
         m_appId = copy.m_appId;
     }

@@ -151,6 +151,8 @@ ApplicationWindow {
         id: fileSend
     }
 
+    MentionProfileCard { id: mentionProfileCard }
+
     ToolTip {
         id: msgToolTip
         parent: teamsSwipe

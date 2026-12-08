@@ -58,6 +58,20 @@ LazyLoadDialog {
             }
         }
 
+        Connections {
+            target: SlackOAuth
+            function onBrowserOAuthRequested() {
+                loginTabs.currentIndex = 1
+                if (clientIdField.text.trim().length > 0) {
+                    loginDialog.syncConfigToManager()
+                    SlackClient.startOAuthLogin(workspaceDomainField.text)
+                } else {
+                    loginDialog.showOAuthConfig = true
+                    clientIdField.forceActiveFocus()
+                }
+            }
+        }
+
         onClosed: {
             if (SlackOAuth.authenticating) {
                 SlackClient.cancelOAuthLogin()
@@ -272,7 +286,7 @@ LazyLoadDialog {
                                 Label {
                                     Layout.fillWidth: true
                                     wrapMode: Text.Wrap
-                                    text: qsTr("Sign in directly inside Slaq without DevTools or a Slack App. Supports Email, Google/Apple SSO, Okta, SAML, 2FA, and Enterprise Grid. Enter your workspace domain above (or leave it blank to pick a workspace after signing in).")
+                                    text: qsTr("Sign in inside Slaq using your workspace domain, or leave it blank to choose a workspace. If Slack or your SSO provider requires a supported browser, use the Slack App OAuth tab.")
                                 }
 
                                 Button {

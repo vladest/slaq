@@ -17,7 +17,7 @@
 QRegularExpression MessageFormatter::
 m_emojiPattern(QRegularExpression(QStringLiteral(":([\\w\\+\\-]+):?:([skin-tone\\w\\+\\-]+)?:?[\\?\\.!]?")));
 QRegularExpression MessageFormatter::
-m_labelPattern(QRegularExpression(QStringLiteral("<(.*?)>")));//("<(http[^\\|>]+)\\|([^>]+)>")
+m_labelPattern(QStringLiteral(R"(<(.*?)>|(?<![\w/])@subteam\^(S[A-Z0-9]+)\b)"));
 QRegularExpression MessageFormatter::
 m_plainPattern(QRegularExpression(QStringLiteral("<([^>][a-z0-9]+:.*)>")));
 QRegularExpression MessageFormatter::
@@ -53,7 +53,7 @@ void MessageFormatter::replaceUserInfo(SlackUser* user, QString &message)
     }
     const QRegularExpression userIdPattern(QStringLiteral("<@") + QRegularExpression::escape(user->userId()) + QStringLiteral("(\\|[^>]+)?>"));
     const QString displayName = QStringLiteral("<a href=\"slaq://user/%1\">@%2</a>")
-                                    .arg(user->userId().toHtmlEscaped(), user->username().toHtmlEscaped());
+                                    .arg(user->userId().toHtmlEscaped(), (user->fullName().isEmpty() ? user->username() : user->fullName()).toHtmlEscaped());
     message.replace(userIdPattern, displayName);
 }
 
@@ -87,9 +87,9 @@ void MessageFormatter::doReplaceChannelInfo(Chat *chat, QString &message)
     message.replace(channelIdPattern, displayName);
 }
 
-void MessageFormatter::replaceLinks(ChatsModel* chatModel, QString &message)
+void MessageFormatter::replaceLinks(ChatsModel *chatModel, QString &message, QList<SlackUser *> *mentions)
 {
-    if (!message.contains(QLatin1Char('<')) && !message.contains(QLatin1Char('>'))) {
+    if (!message.contains(QLatin1Char('<')) && !message.contains(QStringLiteral("@subteam^"))) {
         return;
     }
 
@@ -127,6 +127,19 @@ void MessageFormatter::replaceLinks(ChatsModel* chatModel, QString &message)
             displayName = capture.toString();
         }
 
+        constexpr QStringView groupPrefix = u"!subteam^";
+        if (match.hasCaptured(2) || hrefs.first().startsWith(groupPrefix)) {
+            const QString id = match.hasCaptured(2) ? match.captured(2)
+                                                    : hrefs.first().sliced(groupPrefix.size()).toString();
+            QString name = chatModel ? chatModel->userGroupName(id) : QString();
+            if (name.isEmpty())
+                name = hrefs.size() > 1 ? hrefs.at(1).toString() : id;
+            if (!name.startsWith(u'@'))
+                name.prepend(u'@');
+            output.append(name.toHtmlEscaped());
+            continue;
+        }
+
         bool validLink = false;
         if (capture.startsWith(u"#C") || capture.startsWith(u"#G")) {
             link = QStringLiteral("slaq://channel/%1").arg(hrefs.at(0).mid(1));
@@ -139,7 +152,15 @@ void MessageFormatter::replaceLinks(ChatsModel* chatModel, QString &message)
                 SlackUser* user = chatModel->users()->user(hrefs.at(0).mid(1).toString());
                 if (user != nullptr) {
                     link = QStringLiteral("slaq://user/%1").arg(user->userId());
-                    displayName = QLatin1Char('@') + user->username();
+                    if (mentions && !mentions->contains(user))
+                        mentions->append(user);
+                    QString name = user->fullName();
+                    if (name.isEmpty())
+                        name = user->username();
+                    if (!name.isEmpty())
+                        displayName = QLatin1Char('@') + name;
+                    else if (hrefs.size() > 1)
+                        displayName = QLatin1Char('@') + hrefs.at(1).toString();
                     validLink = true;
                 }
             }

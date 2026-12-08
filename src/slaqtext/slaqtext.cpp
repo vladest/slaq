@@ -180,7 +180,20 @@ QString SlackText::preProcessText(const QString& txt) {
     QString _txt = txt;
 
     //qDebug().noquote().nospace() << "preprocess [" << txt << "]";
-    MessageFormatter::replaceLinks(m_chat, _txt);
+    QList<SlackUser *> mentions;
+    MessageFormatter::replaceLinks(m_chat, _txt, &mentions);
+    for (const auto &connection : std::as_const(m_mentionConnections))
+        disconnect(connection);
+    m_mentionConnections.clear();
+    if (m_chat && txt.contains(QStringLiteral("subteam^"))) {
+        m_mentionConnections << connect(m_chat, &ChatsModel::userGroupsChanged, this,
+                                        [this] { setText(m_sourceText); });
+    }
+    for (SlackUser *user : mentions) {
+        auto refresh = [this] { setText(m_sourceText); };
+        m_mentionConnections << connect(user, &SlackUser::fullNameChanged, this, refresh, Qt::QueuedConnection)
+                             << connect(user, &SlackUser::usernameChanged, this, refresh, Qt::QueuedConnection);
+    }
 
     auto formatTextSegment = [](const QString &seg) -> QString {
         const QStringList lines = seg.split(QLatin1Char('\n'));
@@ -973,6 +986,7 @@ void SlackText::setText(const QString &txt)
 {
     Q_D(SlackText);
     //preprocess text to replace CRs and spaces for frames, otherwize wordwarp not working
+    m_sourceText = txt;
     QString _txt = preProcessText(txt);
     QQuickLabel::setText(_txt.isEmpty() ? txt : _txt);
     d->m_dirty = true;
@@ -1029,6 +1043,8 @@ void SlackText::setChat(ChatsModel *chat)
         return;
 
     m_chat = chat;
+    if (!m_sourceText.isEmpty())
+        setText(m_sourceText);
     emit chatChanged(m_chat);
 }
 

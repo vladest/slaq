@@ -56,6 +56,7 @@ ListView {
                 width: listView.width
 
                 EmojiRoundButton {
+                    visible: section !== qsTr("Starred")
                     width: parent.height / 1.1
                     height: parent.height / 1.1
                     padding: 0
@@ -189,18 +190,24 @@ ListView {
         }
 
         property bool hasActions: model.Type === ChatsModel.Channel || model.Type === ChatsModel.Conversation
-        onPressAndHold: if (hasActions) { actionsMenu.popup() }
+        onPressAndHold: actionsMenu.popup()
 
         MouseArea {
             anchors.fill: parent
             acceptedButtons: Qt.RightButton
-            onClicked: if (hasActions) { actionsMenu.popup() }
+            onClicked: actionsMenu.popup()
         }
 
         Menu {
             id: actionsMenu
 
             MenuItem {
+                text: model.IsStarred ? qsTr("Remove from Starred") : qsTr("Add to Starred")
+                onTriggered: SlackClient.setConversationStar(teamRoot.teamId, model.Id, !model.IsStarred)
+            }
+
+            MenuItem {
+                visible: delegate.hasActions
                 text: model.Type === ChatsModel.Channel ? qsTr("Leave") : qsTr("Close")
                 onClicked: {
                     leave(model.Type, model.Id, model.Name)

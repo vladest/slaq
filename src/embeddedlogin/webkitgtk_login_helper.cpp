@@ -90,7 +90,7 @@ void finishWithSuccess(LoginState *state)
     gtk_main_quit();
 }
 
-void finishWithCancelled(LoginState *state)
+void finishWithoutSession(LoginState *state, bool useBrowserOAuth)
 {
     if (state->finished) {
         return;
@@ -100,7 +100,8 @@ void finishWithCancelled(LoginState *state)
         g_source_remove(state->pollTimerId);
         state->pollTimerId = 0;
     }
-    std::cout << "{\"ok\":false,\"cancelled\":true}\n" << std::flush;
+    std::cout << (useBrowserOAuth ? R"({"browserOAuth":true})" : R"({"cancelled":true})")
+              << '\n' << std::flush;
     gtk_main_quit();
 }
 
@@ -317,7 +318,7 @@ GtkWidget *onCreatePopup(WebKitWebView *webView,
 gboolean onWindowDelete(GtkWidget * /*widget*/, GdkEvent * /*event*/, gpointer userData)
 {
     auto *state = static_cast<LoginState *>(userData);
-    finishWithCancelled(state);
+    finishWithoutSession(state, false);
     return FALSE;
 }
 
@@ -452,11 +453,6 @@ int main(int argc, char *argv[])
     webkit_settings_set_javascript_can_open_windows_automatically(settings, TRUE);
     webkit_settings_set_enable_html5_local_storage(settings, TRUE);
     webkit_settings_set_enable_html5_database(settings, TRUE);
-    // Use a modern desktop Chrome/WebKit UA so Slack & SSO providers render full desktop login
-    webkit_settings_set_user_agent(
-        settings,
-        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
-
     GtkWidget *webViewWidget = GTK_WIDGET(g_object_new(
         WEBKIT_TYPE_WEB_VIEW,
         "web-context", context,
@@ -476,8 +472,13 @@ int main(int argc, char *argv[])
     GtkWidget *vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     GtkWidget *infoBar = gtk_info_bar_new();
     gtk_info_bar_set_message_type(GTK_INFO_BAR(infoBar), GTK_MESSAGE_INFO);
+    gtk_info_bar_add_button(GTK_INFO_BAR(infoBar), "Use browser OAuth", GTK_RESPONSE_APPLY);
+    g_signal_connect(infoBar, "response", G_CALLBACK(+[](GtkInfoBar *, gint response, gpointer data) {
+        if (response == GTK_RESPONSE_APPLY)
+            finishWithoutSession(static_cast<LoginState *>(data), true);
+    }), &state);
     GtkWidget *infoLabel = gtk_label_new(
-        "Sign in to your Slack workspace below. This window will close automatically once your session is captured.");
+        "Sign in below. If Slack or your identity provider rejects this browser, use browser OAuth.");
     gtk_label_set_line_wrap(GTK_LABEL(infoLabel), TRUE);
     gtk_container_add(GTK_CONTAINER(gtk_info_bar_get_content_area(GTK_INFO_BAR(infoBar))), infoLabel);
     gtk_box_pack_start(GTK_BOX(vbox), infoBar, FALSE, FALSE, 0);
