@@ -7,6 +7,7 @@ Drawer {
     id: connectionPanel
     width: parent.width
     height: content.height + Theme.paddingLarge
+    property bool reconnecting: false
 
     edge: Qt.TopEdge
 
@@ -24,6 +25,8 @@ Drawer {
 
         BusyIndicator {
             id: busyIndicator
+            running: connectionPanel.opened && connectionPanel.reconnecting
+            visible: running
             anchors.verticalCenter: parent.verticalCenter
         }
 
@@ -42,29 +45,29 @@ Drawer {
         target: SlackClient
         function onConnected(teamId) {
             statusMessage.text = qsTr("Connected")
+            connectionPanel.reconnecting = false
             connectionPanel.close()
-            busyIndicator.running = false
             reconnectButton.enabled = false
         }
 
         function onReconnecting(teamId) {
             statusMessage.text = qsTr("Reconnecting")
+            connectionPanel.reconnecting = true
             connectionPanel.open()
-            busyIndicator.running = true
             reconnectButton.enabled = false
         }
 
         function onDisconnected(teamId) {
             statusMessage.text = qsTr("Disconnected")
+            connectionPanel.reconnecting = false
             connectionPanel.open()
-            busyIndicator.running = false
             reconnectButton.enabled = true
         }
 
         function onNetworkOff(teamId) {
             statusMessage.text = qsTr("No network connection")
+            connectionPanel.reconnecting = false
             connectionPanel.open()
-            busyIndicator.running = false
             reconnectButton.enabled = false
         }
     }

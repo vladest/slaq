@@ -128,7 +128,7 @@ Column {
                 AnimatedImage {
                     anchors.fill: parent
                     visible: !imgRoot.isVideo && attachment !== null && imgRoot.isImage
-                    playing: visible && Qt.application.state === Qt.ApplicationActive
+                    playing: visible && frameCount > 1 && Qt.application.state === Qt.ApplicationActive
 
                     asynchronous: true
                     fillMode: Image.PreserveAspectFit

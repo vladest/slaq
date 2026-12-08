@@ -853,6 +853,9 @@ void SlackTeamClient::testLogin()
 
     if ((m_status == LOGGEDIN || m_status == INITED) && config->hasUserInfo()) {
         emit testLoginSuccess(config->userId(), config->teamId(), config->teamName());
+        if (m_status == INITED) {
+            emit initSuccess(m_teamInfo.teamId());
+        }
         return;
     }
 

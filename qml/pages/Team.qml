@@ -130,7 +130,7 @@ Page {
 
             BusyIndicator {
                 id: loaderIndicator
-                visible: pageStack.status !== Loader.Ready || teamRoot.loadingData
+                visible: teamRoot.visible && (pageStack.status !== Loader.Ready || teamRoot.loadingData)
                 running: visible
                 anchors.centerIn: parent
             }

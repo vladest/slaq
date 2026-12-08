@@ -27,7 +27,7 @@ Item {
         asynchronous: true
         fillMode: Image.PreserveAspectFit
         visible: imageItem.expanded
-        playing: imageItem.expanded && Qt.application.state === Qt.ApplicationActive
+        playing: imageItem.expanded && frameCount > 1 && Qt.application.state === Qt.ApplicationActive
         cache: false
         smooth: true
     }

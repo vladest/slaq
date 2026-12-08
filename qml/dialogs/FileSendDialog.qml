@@ -92,7 +92,7 @@ LazyLoadDialog {
 
                 ProgressBar {
                     width: parent.width
-                    indeterminate: true
+                    indeterminate: visible && page.uploading
                     visible: page.uploading
                 }
 

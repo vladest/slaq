@@ -175,7 +175,7 @@ LazyLoadDialog {
                         spacing: Theme.paddingMedium
 
                         BusyIndicator {
-                            running: SlackOAuth.authenticating || SlackOAuth.resolvingDomain
+                            running: loginDialog.opened && (SlackOAuth.authenticating || SlackOAuth.resolvingDomain)
                             visible: running
                             implicitWidth: 24
                             implicitHeight: 24

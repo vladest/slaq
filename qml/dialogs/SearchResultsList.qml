@@ -64,7 +64,7 @@ Drawer {
                 z: listView.z + 10
                 anchors.centerIn: parent
                 visible: false
-                running: visible
+                running: visible && searchResultsDialog.opened
             }
         }
     }
