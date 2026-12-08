@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QObject>
+#include <QCoreApplication>
 #include <QtQml>
 
 #include <QString>
@@ -297,10 +298,23 @@ public:
 struct Message {
     Message() = default;
     ~Message() {
-        qDeleteAll(reactions);
-        qDeleteAll(attachments);
-        qDeleteAll(fileshares);
-        qDeleteAll(replies);
+        auto safeDeleteAll = [](QList<QObject*> &list) {
+            for (QObject *obj : list) {
+                if (obj == nullptr) {
+                    continue;
+                }
+                if (QCoreApplication::instance() != nullptr) {
+                    obj->deleteLater();
+                } else {
+                    delete obj;
+                }
+            }
+            list.clear();
+        };
+        safeDeleteAll(reactions);
+        safeDeleteAll(attachments);
+        safeDeleteAll(fileshares);
+        safeDeleteAll(replies);
     }
     void setData(const QJsonObject &data);
 

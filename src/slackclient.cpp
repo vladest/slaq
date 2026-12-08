@@ -523,40 +523,49 @@ void SlackTeamClient::parseReactionUpdate(const QJsonObject &message)
 
     //"{\"type\":\"reaction_added\",\"user\":\"U4NH7TD8D\",\"item\":{\"type\":\"message\",\"channel\":\"C09PZTN5S\",\"ts\":\"1525437188.000435\"},\"reaction\":\"slightly_smiling_face\",\"item_user\":\"U3ZC1RYJG\",\"event_ts\":\"1525437431.000236\",\"ts\":\"1525437431.000236\"}"
     //"{\"type\":\"reaction_removed\",\"user\":\"U4NH7TD8D\",\"item\":{\"type\":\"message\",\"channel\":\"C0CK10FA9\",\"ts\":\"1526478339.000316\"},\"reaction\":\"+1\",\"item_user\":\"U1WTHK18E\",\"event_ts\":\"1526736040.000047\",\"ts\":\"1526736040.000047\"}"
-    const QJsonObject& item = message.value(QStringLiteral("item")).toObject();
-    const QString& ts = item.value(QStringLiteral("ts")).toString();
-    const QString& channelid = item.value(QStringLiteral("channel")).toString();
-    ChatsModel* _chatsModel = m_teamInfo.chats();
-    if (_chatsModel == nullptr) {
-        qWarning() << __PRETTY_FUNCTION__ << "no chats model";
+    const QJsonObject item = message.value(QStringLiteral("item")).toObject();
+    const QString ts = item.value(QStringLiteral("ts")).toString();
+    const QString channelid = item.value(QStringLiteral("channel")).toString();
+    const QString reaction = message.value(QStringLiteral("reaction")).toString();
+    const QString type = message.value(QStringLiteral("type")).toString();
+    const QString userid = message.value(QStringLiteral("user")).toString();
+    if (ts.isEmpty() || channelid.isEmpty() || reaction.isEmpty()) {
         return;
     }
-    MessageListModel* _messagesModel = _chatsModel->messages(channelid);
 
-    if (_messagesModel == nullptr) {
-        qWarning() << "No messages for channel id:" << channelid;
-        return;
-    }
-    Message* m = _messagesModel->message(::slackTsToInternalTs(ts));
-    if (m != nullptr) {
+    QPointer<SlackTeamClient> self(this);
+    QMetaObject::invokeMethod(qApp, [self, ts, channelid, reaction, type, userid] {
+        if (!self) {
+            return;
+        }
+        ChatsModel* _chatsModel = self->m_teamInfo.chats();
+        if (_chatsModel == nullptr) {
+            qWarning() << "parseReactionUpdate: no chats model";
+            return;
+        }
+        MessageListModel* _messagesModel = _chatsModel->messages(channelid);
+        if (_messagesModel == nullptr) {
+            qWarning() << "No messages for channel id:" << channelid;
+            return;
+        }
+        Message* m = _messagesModel->message(::slackTsToInternalTs(ts));
+        if (m == nullptr) {
+            qWarning() << "message not found for ts" << ts;
+            return;
+        }
+
         qDebug() << "found message at" << ts << "with reactions" << m->reactions.size();
-        const QString& reaction = message.value(QStringLiteral("reaction")).toString();
-        const QString& type = message.value(QStringLiteral("type")).toString();
-        const QString& userid = message.value(QStringLiteral("user")).toString();
         Reaction* r = nullptr;
-        //check if the reaction already there
         for (int i = 0; i < m->reactions.size(); i++) {
             Reaction* rea = static_cast<Reaction*>(m->reactions.at(i));
-            qDebug() << "search reaction" << rea->name() << reaction;
-            if (rea->name() == reaction) {
+            if (rea != nullptr && rea->name() == reaction) {
                 r = rea;
                 break;
             }
         }
-        if (type == "reaction_added") {
+        if (type == QLatin1String("reaction_added")) {
             if (r == nullptr) {
                 r = new Reaction;
-                r->moveToThread(qApp->thread());
                 QQmlEngine::setObjectOwnership(r, QQmlEngine::CppOwnership);
                 r->setEmojiInfo(ImagesCache::instance()->getEmojiInfo(reaction));
                 r->setName(reaction);
@@ -565,17 +574,15 @@ void SlackTeamClient::parseReactionUpdate(const QJsonObject &message)
             if (!r->m_userIds.contains(userid)) {
                 r->m_userIds << userid;
             }
-        } else if (type == "reaction_removed") {
+        } else if (type == QLatin1String("reaction_removed")) {
             if (r == nullptr) {
                 qWarning() << "reaction" << reaction << "not found for message on channel" << channelid << "time" << ts;
                 return;
             }
             r->m_userIds.removeOne(userid);
         }
-        emit messageUpdated(m, false);
-    } else {
-        qWarning() << "message not found for ts" << ts;
-    }
+        _messagesModel->updateMessage(m, false);
+    }, Qt::QueuedConnection);
 }
 
 void SlackTeamClient::parseUserDndChange(const QJsonObject& message) {

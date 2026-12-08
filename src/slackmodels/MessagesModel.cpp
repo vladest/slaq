@@ -543,6 +543,7 @@ void MessageListModel::processChildMessage(Message* message) {
     if (parent_msg != nullptr && parent_msg->messageThread.isNull()) {
         parent_msg->messageThread = thrdModel;
     }
+    const QString threadTs = message->thread_ts;
     if (thrdModel->message(message->ts) == nullptr) {
         message->parentMessage = parent_msg;
         thrdModel->prependMessageToModel(message);
@@ -550,8 +551,8 @@ void MessageListModel::processChildMessage(Message* message) {
     } else {
         delete message;
     }
-    if (!m_MessageThreads.contains(message->thread_ts)) {
-        m_MessageThreads.insert(message->thread_ts, thrdModel);
+    if (!m_MessageThreads.contains(threadTs)) {
+        m_MessageThreads.insert(threadTs, thrdModel);
     }
 }
 
@@ -582,67 +583,84 @@ void MessageListModel::addMessage(Message* message)
 
 void MessageListModel::updateMessage(Message *message, bool replace)
 {
+    if (message == nullptr) {
+        return;
+    }
     int _index_to_replace = -1;
     Message* oldmessage = nullptr;
+    QSharedPointer<MessageListModel> targetThread;
 
     const bool _isChild = isMessageThreadChild(message);
 
     m_modelMutex.lock();
     if (replace) {
         for (int i = 0; i < m_messages.count(); i++) {
-            oldmessage = m_messages.at(i);
+            Message* candidate = m_messages.at(i);
             if (_isChild && !isThreadModel()) {
-                if (!oldmessage->messageThread.isNull() && oldmessage->thread_ts == message->thread_ts) {
-                    oldmessage->messageThread->updateMessage(message, replace);
+                if (!candidate->messageThread.isNull() && candidate->thread_ts == message->thread_ts) {
+                    targetThread = candidate->messageThread;
                     break;
                 }
-            } else {
-                if (oldmessage->time == message->time) {
-                    //copy message data, which might not exists in update
-                    message->messageThread = oldmessage->messageThread;
+            } else if (candidate->time == message->time) {
+                oldmessage = candidate;
+                // Transfer ownership of child QObject lists from oldmessage when omitted in update,
+                // so deleting oldmessage does not free objects now owned by message.
+                message->messageThread = oldmessage->messageThread;
+                if (message != oldmessage) {
                     if (message->attachments.isEmpty() && !oldmessage->attachments.isEmpty()) {
-                        message->attachments = oldmessage->attachments;
+                        message->attachments.swap(oldmessage->attachments);
                     }
                     if (message->reactions.isEmpty() && !oldmessage->reactions.isEmpty()) {
-                        message->reactions = oldmessage->reactions;
+                        message->reactions.swap(oldmessage->reactions);
                     }
                     if (message->fileshares.isEmpty() && !oldmessage->fileshares.isEmpty()) {
-                        message->fileshares = oldmessage->fileshares;
+                        message->fileshares.swap(oldmessage->fileshares);
                     }
                     if (message->replies.isEmpty() && !oldmessage->replies.isEmpty()) {
-                        message->replies = oldmessage->replies;
+                        message->replies.swap(oldmessage->replies);
                     }
-
-                    if (message->user.isNull()) {
-                        message->user = m_usersModel->user(message->user_id);
-                        if (message->user.isNull()) {
-                            qWarning() << __PRETTY_FUNCTION__ << "user is null for " << message->user_id;
-                            //Q_ASSERT_X(!message->user.isNull(), "user is null", "");
-                        }
+                    if (message->replyCount == 0 && oldmessage->replyCount > 0) {
+                        message->replyCount = oldmessage->replyCount;
                     }
-                    _index_to_replace = i;
-                    break;
+                    if (message->latestReplyTs.isEmpty() && !oldmessage->latestReplyTs.isEmpty()) {
+                        message->latestReplyTs = oldmessage->latestReplyTs;
+                    }
+                    message->isSameUser = oldmessage->isSameUser;
+                    message->timeDiffMs = oldmessage->timeDiffMs;
                 }
+
+                if (message->user.isNull()) {
+                    message->user = m_usersModel->user(message->user_id);
+                    if (message->user.isNull()) {
+                        qWarning() << __PRETTY_FUNCTION__ << "user is null for " << message->user_id;
+                    }
+                }
+                _index_to_replace = i;
+                break;
             }
         }
     } else {
         _index_to_replace = m_messages.indexOf(message);
-        if (_index_to_replace < 0) {
-            if (_isChild && !isThreadModel()) {
-                for (Message* msg : m_messages) {
-                    if (msg->thread_ts == message->thread_ts && msg->messageThread != nullptr) {
-                        msg->messageThread->updateMessage(message, replace);
-                        break;
-                    }
+        if (_index_to_replace < 0 && _isChild && !isThreadModel()) {
+            for (Message* msg : m_messages) {
+                if (msg->thread_ts == message->thread_ts && msg->messageThread != nullptr) {
+                    targetThread = msg->messageThread;
+                    break;
                 }
             }
-
         }
     }
     m_modelMutex.unlock();
+
+    if (!targetThread.isNull()) {
+        targetThread->updateMessage(message, replace);
+        return;
+    }
+
     if (_index_to_replace >= 0) {
         qDebug() << "updating message:" << message->toJson() << message->user_id << oldmessage << _index_to_replace << replace;
         updateReactionUsers(message);
+        Message *toDelete = nullptr;
         if (replace) {
             preprocessMessage(message);
 
@@ -655,12 +673,15 @@ void MessageListModel::updateMessage(Message *message, bool replace)
                 m_modelMutex.lock();
                 m_messages.replace(_index_to_replace, message);
                 m_modelMutex.unlock();
-                delete oldmessage;
+                toDelete = oldmessage;
             }
         }
 
         QModelIndex modelIndex = index(_index_to_replace);
         emit dataChanged(modelIndex, modelIndex, roleNames().keys().toVector());
+        delete toDelete;
+    } else if (replace) {
+        delete message;
     }
 }
 
