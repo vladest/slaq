@@ -40,6 +40,31 @@ QString NavigationState::channelForTeam(const QString &team) const
     return m_channels.value(team).current;
 }
 
+QString NavigationState::lastReplyTime(const QDateTime& replyTime) const
+{
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+
+    if (replyTime.isValid() == false) {
+        return "";
+    }
+    const auto days = replyTime.daysTo(now);
+    const auto minutes = replyTime.secsTo(now) / 60;
+    const auto hours = qFloor(minutes / 60);
+    QString age;
+    if (days > 1) {
+        age = QString("%1 days ago").arg(days);
+    } else if (days == 1) {
+        age = tr("yesterday");
+    } else if (hours > 0) {
+        age = hours == 1 ? tr("1 hour ago") : tr("%1 hours ago").arg(hours);
+    } else if (minutes > 0) {
+        age = minutes == 1 ? tr("1 minute ago") : tr("%1 minutes ago").arg(minutes);
+    } else {
+        age = tr("just now");
+    }
+    return QString("%1 (%2)").arg(replyTime.toString("yyyy-MM-dd HH:mm")).arg(age);
+}
+
 void NavigationState::selectTeam(const QString &id, const QString &name)
 {
     const bool switched = id != m_teamId;

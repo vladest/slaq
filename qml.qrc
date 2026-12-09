@@ -56,6 +56,7 @@
         <file>icons/slaq.svg</file>
         <file>qml/dialogs/UserDialog.qml</file>
         <file>qml/components/MentionProfileCard.qml</file>
+        <file>qml/components/ProfileHoverHandler.qml</file>
         <file>qml/components/MessageBody.qml</file>
         <file>qml/components/RoundedAvatar.qml</file>
         <file>qml/components/HuddlesSection.qml</file>

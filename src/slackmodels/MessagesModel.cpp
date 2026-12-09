@@ -117,6 +117,8 @@ QVariant MessageListModel::data(const QModelIndex &index, int role) const
         }
         return QVariant::fromValue(message->replies);
     }
+    case ThreadLatestReplyTime:
+        return message->latestReplyTime ? internalTsToDateTime(message->latestReplyTime) : QDateTime();
     case ThreadReplyCount:
         return qMax(message->replyCount, static_cast<int>(message->replies.count()));
     case ThreadRepliesModel:
@@ -515,7 +517,7 @@ void MessageListModel::processChildMessage(Message* message) {
     Message* parent_msg = this->message(message->thread_ts);
     if (parent_msg != nullptr) {
         parent_msg->replyCount = qMax(parent_msg->replyCount, static_cast<int>(parent_msg->replies.count())) + 1;
-        parent_msg->latestReplyTs = message->ts;
+        parent_msg->latestReplyTime = qMax(parent_msg->latestReplyTime, message->time);
         bool hasUser = false;
         for (QObject *rplyObj : parent_msg->replies) {
             if (static_cast<ReplyField*>(rplyObj)->m_userId == message->user_id) {
@@ -537,7 +539,7 @@ void MessageListModel::processChildMessage(Message* message) {
         m_modelMutex.unlock();
         if (parentRow >= 0) {
             const QModelIndex idx = index(parentRow);
-            emit dataChanged(idx, idx, {ThreadReplies, ThreadReplyCount, ThreadTs});
+            emit dataChanged(idx, idx, {ThreadReplies, ThreadReplyCount, ThreadLatestReplyTime, ThreadTs});
         }
     }
 
@@ -629,8 +631,8 @@ void MessageListModel::updateMessage(Message *message, bool replace)
                     if (message->replyCount == 0 && oldmessage->replyCount > 0) {
                         message->replyCount = oldmessage->replyCount;
                     }
-                    if (message->latestReplyTs.isEmpty() && !oldmessage->latestReplyTs.isEmpty()) {
-                        message->latestReplyTs = oldmessage->latestReplyTs;
+                    if (!message->latestReplyTime) {
+                        message->latestReplyTime = oldmessage->latestReplyTime;
                     }
                     message->isSameUser = oldmessage->isSameUser;
                     message->timeDiffMs = oldmessage->timeDiffMs;
@@ -860,6 +862,7 @@ QHash<int, QByteArray> MessageListModel::roleNames() const
     names[SearchUserName] = "UserName";
     names[SearchPermalink] = "Permalink";
     names[ThreadReplies] = "ThreadReplies";
+    names[ThreadLatestReplyTime] = "ThreadLatestReplyTime";
     names[ThreadReplyCount] = "ThreadReplyCount";
     names[ThreadRepliesModel] = "ThreadRepliesModel";
     names[ThreadIsParentMessage] = "ThreadIsParentMessage";
@@ -1003,7 +1006,7 @@ void Message::setData(const QJsonObject &data)
     }
 
     replyCount = data.value(QStringLiteral("reply_count")).toInt(0);
-    latestReplyTs = data.value(QStringLiteral("latest_reply")).toString();
+    latestReplyTime = slackTsToInternalTs(data.value(QStringLiteral("latest_reply")).toString());
 
     const QJsonArray repliesArr = data.value(QStringLiteral("replies")).toArray();
     if (!repliesArr.isEmpty()) {
@@ -1011,6 +1014,7 @@ void Message::setData(const QJsonObject &data)
             ReplyField *msgReply = new ReplyField;
             msgReply->moveToThread(qApp->thread());
             msgReply->setData(repliesValue.toObject());
+            latestReplyTime = qMax(latestReplyTime, msgReply->m_ts);
             QQmlEngine::setObjectOwnership(msgReply, QQmlEngine::CppOwnership);
             replies.append(msgReply);
         }
@@ -1019,7 +1023,6 @@ void Message::setData(const QJsonObject &data)
         }
     } else {
         const QJsonArray replyUsersArr = data.value(QStringLiteral("reply_users")).toArray();
-        const quint64 latestReplyInternalTs = latestReplyTs.isEmpty() ? 0 : slackTsToInternalTs(latestReplyTs);
         for (const QJsonValue &userVal : replyUsersArr) {
             const QString uid = userVal.toString();
             if (uid.isEmpty()) {
@@ -1028,7 +1031,7 @@ void Message::setData(const QJsonObject &data)
             ReplyField *msgReply = new ReplyField;
             msgReply->moveToThread(qApp->thread());
             msgReply->m_userId = uid;
-            msgReply->m_ts = latestReplyInternalTs;
+            msgReply->m_ts = latestReplyTime;
             QQmlEngine::setObjectOwnership(msgReply, QQmlEngine::CppOwnership);
             replies.append(msgReply);
         }

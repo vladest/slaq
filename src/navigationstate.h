@@ -27,6 +27,7 @@ public:
     Q_INVOKABLE void setWorkspaceIndex(int index);
     Q_INVOKABLE void selectChannel(const QString &team, const QString &channel);
     Q_INVOKABLE QString channelForTeam(const QString &team) const;
+    Q_INVOKABLE QString lastReplyTime(const QDateTime &replyTime) const;
     void removeTeam(const QString &id);
 
 signals:

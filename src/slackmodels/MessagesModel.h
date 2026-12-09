@@ -344,7 +344,7 @@ struct Message {
     QList<QObject*> fileshares;
     QList<QObject*> replies;
     int replyCount { 0 };
-    QString latestReplyTs;
+    quint64 latestReplyTime = 0;
 
     bool isChanged { false };
     bool isStarred { false };
@@ -402,7 +402,8 @@ public:
         ThreadRepliesModel,
         ThreadIsParentMessage,
         ThreadTs,
-        HuddleLinks
+        HuddleLinks,
+        ThreadLatestReplyTime
     };
 
     MessageListModel(QObject *parent, UsersModel *usersModel, const QString& channelId, bool isThreadModel = false);

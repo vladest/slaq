@@ -111,6 +111,10 @@ ListView {
             radius: 6
             color: delegate.highlighted || delegate.hovered ? Theme.selected(window.palette) : "transparent"
         }
+        ProfileHoverHandler {
+            user: model.Type === ChatsModel.Conversation && !delegate.swipe.position && !actionsMenu.visible
+                  ? model.DirectUser : null
+        }
         swipe.enabled: true
         contentItem: RowLayout {
             spacing: 8

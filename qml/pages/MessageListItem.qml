@@ -93,6 +93,7 @@ MouseArea {
 
             RoundedAvatar {
                 id: avatarImage
+                ProfileHoverHandler { user: model.User }
                 name: model.User ? model.User.fullName || model.User.username : ""
                 visible: !sameuser || (isReplies && model.ThreadIsParentMessage)
                 height: 36
@@ -126,9 +127,7 @@ MouseArea {
                             font.pixelSize: 15
                             font.bold: true
                             color: Theme.primary(palette)
-                            ToolTip.visible: nameHover.hovered && !!model.User
-                            ToolTip.text: model.User ? "@" + model.User.username : ""
-                            HoverHandler { id: nameHover; cursorShape: Qt.PointingHandCursor }
+                            ProfileHoverHandler { user: model.User }
                             TapHandler { onTapped: if (model.User) messageInput.insertMention(model.User.username) }
                         }
                         Label {
@@ -374,8 +373,8 @@ MouseArea {
             visible: ThreadReplyCount > 0 && !isReplies
             x: itemDelegate.textIndent
             width: Math.min(parent.width - itemDelegate.textIndent,
-                            Math.max(repliesRow.implicitWidth + 16, 220))
-            height: visible ? 32 : 0
+                            Math.max(replySummary.implicitWidth + lastReply.implicitWidth + 24, 220))
+            height: visible ? Math.max(32, repliesRow.implicitHeight + 8) : 0
             radius: 6
             color: repliesMouse.containsMouse
                    ? Qt.rgba(window.palette.windowText.r, window.palette.windowText.g, window.palette.windowText.b, 0.08)
@@ -391,54 +390,65 @@ MouseArea {
             property int messagesIndex: index
             property var messagesModel: model
 
-            Row {
+            Flow {
                 id: repliesRow
+                width: Math.max(0, parent.width - 8)
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.left: parent.left
                 anchors.leftMargin: 4
                 spacing: 8
 
                 Row {
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 4
+                    id: replySummary
+                    spacing: 8
+                    Row {
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 4
 
-                    Repeater {
-                        model: Math.min(ThreadReplies.length, 5)
-                        delegate: RoundedAvatar {
-                            readonly property var person: ThreadReplies[index].user
-                            width: 22
-                            height: 22
-                            radius: 4
-                            name: person ? person.fullName || person.username : ""
-                            visible: name.length > 0 || source.toString().length > 0
-                            source: person && person.avatarUrl.toString() ? "image://emoji/slack/" + person.avatarUrl : ""
+                        Repeater {
+                            model: Math.min(ThreadReplies.length, 5)
+                            delegate: RoundedAvatar {
+                                readonly property var person: ThreadReplies[index].user
+                                width: 22
+                                height: 22
+                                radius: 4
+                                name: person ? person.fullName || person.username : ""
+                                visible: name.length > 0 || source.toString().length > 0
+                                source: person && person.avatarUrl.toString() ? "image://emoji/slack/" + person.avatarUrl : ""
+                            }
                         }
+                    }
+
+                    Label {
+                        id: repliesCountLabel
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: ThreadReplyCount === 1
+                              ? qsTr("1 reply")
+                              : qsTr("%1 replies").arg(ThreadReplyCount)
+                        color: "#1d9bd1"
+                        font.pixelSize: 13
+                        font.weight: Font.Medium
+                        font.underline: repliesMouse.containsMouse
                     }
                 }
 
                 Label {
-                    id: repliesCountLabel
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: ThreadReplyCount === 1
-                          ? qsTr("1 reply")
-                          : qsTr("%1 replies").arg(ThreadReplyCount)
-                    color: "#1d9bd1"
-                    font.pixelSize: 13
-                    font.weight: Font.Medium
-                    font.underline: repliesMouse.containsMouse
-                }
-
-                Label {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: qsTr("View thread ›")
+                    id: lastReply
+                    text: repliesBar.visible ? navigationState.lastReplyTime(model.ThreadLatestReplyTime) : ""
+                    visible: text.length > 0
+                    width: Math.min(implicitWidth, repliesRow.width)
+                    elide: Text.ElideRight
                     font.pixelSize: 12
-                    opacity: repliesMouse.containsMouse ? 0.65 : 0.0
-                    Behavior on opacity { NumberAnimation { duration: 100 } }
+                    color: Theme.muted(palette)
+                    topPadding: 2
                 }
             }
 
             MouseArea {
                 id: repliesMouse
+                ToolTip.visible: containsMouse
+                ToolTip.delay: 600
+                ToolTip.text: lastReply.visible ? qsTr("Last reply: %1").arg(lastReply.text) : qsTr("View thread")
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
