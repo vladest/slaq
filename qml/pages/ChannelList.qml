@@ -13,13 +13,13 @@ Page {
 
     spacing: 5
     property User selfUser: null
-    title: teamRoot.teamName
-    property var channelModel: SlackClient.chatsModel(teamRoot.teamId)
+    title: teamRoot.title
+    property var channelModel: slackClient.chatsModel(teamRoot.workspaceId)
     Connections {
-        target: SlackClient
+        target: slackClient
         function onUsersModelChanged(teamId, usersModel) {
-            if (teamId === teamRoot.teamId) {
-                selfUser = SlackClient.selfUser(teamRoot.teamId)
+            if (teamId === teamRoot.workspaceId) {
+                selfUser = slackClient.selfUser(teamRoot.workspaceId)
                 console.log("got user", selfUser)
             }
         }
@@ -31,7 +31,7 @@ Page {
             text: qsTr("Photo/Status")
             onTriggered: {
                 userDialog.user = selfUser
-                userDialog.teamId = teamRoot.teamId
+                userDialog.teamId = teamRoot.workspaceId
                 userDialog.open()
             }
         }
@@ -45,9 +45,9 @@ Page {
                 icon.color: "transparent"
                 onTriggered: {
                     if (selfUser.presence == User.Dnd) {
-                        SlackClient.cancelDnD(teamRoot.teamId)
+                        slackClient.cancelDnD(teamRoot.workspaceId)
                     }
-                    SlackClient.setPresence(teamRoot.teamId, !(selfUser.presence == User.Away))
+                    slackClient.setPresence(teamRoot.workspaceId, !(selfUser.presence == User.Away))
                 }
             }
             MenuItem {
@@ -58,7 +58,7 @@ Page {
                 icon.color: "transparent"
                 onTriggered: {
                     dndDialog.user = selfUser
-                    dndDialog.teamId = teamRoot.teamId
+                    dndDialog.teamId = teamRoot.workspaceId
                     dndDialog.isDnd = (selfUser.presence == User.Dnd ? true : false)
                     dndDialog.open()
                 }
@@ -145,7 +145,7 @@ Page {
         anchors.top: conversationFilter.bottom
         x: 8
         width: parent.width - 16
-        teamId: teamRoot.teamId
+        teamId: teamRoot.workspaceId
         chats: channelsList.channelModel
     }
 

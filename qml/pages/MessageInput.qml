@@ -121,7 +121,7 @@ ColumnLayout {
             for (var i = 0; i < attachCount; ++i) {
                 const item = pendingAttachments.get(i)
                 const comment = (i === 0) ? md : ""
-                SlackClient.postFile(teamRoot.teamId, channelRoot.channel.id,
+                slackClient.postFile(teamRoot.workspaceId, channelRoot.channel.id,
                                      item.filePath, item.fileName, comment, threadTs)
             }
             pendingAttachments.clear()
@@ -140,7 +140,7 @@ ColumnLayout {
         interval: 3000
         onTriggered: {
             if (channelRoot && channelRoot.channel) {
-                SlackClient.sendUserTyping(teamRoot.teamId, channelRoot.channel.id)
+                slackClient.sendUserTyping(teamRoot.workspaceId, channelRoot.channel.id)
             }
         }
     }
@@ -788,7 +788,7 @@ ColumnLayout {
                         }
                         lastSuggestionText = plain
                         lastSuggestionCursor = cursorPosition
-                        nickSuggestions = SlackClient.getNickSuggestions(teamRoot.teamId, plain, cursorPosition)
+                        nickSuggestions = slackClient.getNickSuggestions(teamRoot.workspaceId, plain, cursorPosition)
                         var selectedNick = nickSuggestions[currentNickSuggestionIndex]
                         var nickPosition = nickSuggestions.indexOf(selectedNick)
                         if (nickPosition > 0) {
@@ -805,7 +805,7 @@ ColumnLayout {
                     Connections {
                         target: emojiSelector
                         function onEmojiSelected(emoji) {
-                            if (messageInputColumn.enabled && emojiSelector.inputOwner === messageInputColumn && emojiSelector.state === "input" && emojiSelector.callerTeam === teamId && emoji !== "") {
+                            if (messageInputColumn.enabled && emojiSelector.inputOwner === messageInputColumn && emojiSelector.state === "input" && emojiSelector.callerTeam === teamRoot.workspaceId && emoji !== "") {
                                 composer.insertTextAtCursor(emoji)
                                 messageInput.forceActiveFocus()
                             }
@@ -1173,7 +1173,7 @@ ColumnLayout {
                         emojiSelector.y = pt.y - emojiSelector.height
                         emojiSelector.inputOwner = messageInputColumn
                         emojiSelector.state = "input"
-                        emojiSelector.callerTeam = teamId
+                        emojiSelector.callerTeam = teamRoot.workspaceId
                         emojiSelector.open()
                     }
                     contentItem: Canvas {

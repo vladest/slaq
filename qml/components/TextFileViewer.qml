@@ -7,7 +7,7 @@ Item {
 
     function hovered(mouseArea) {}
     function clicked() {
-        textViewer.showText(fileshare.url_private_download, fileshare.name, fileshare.username, teamRoot.teamId)
+        textViewer.showText(fileshare.url_private_download, fileshare.name, fileshare.username, teamRoot.workspaceId)
     }
 
     Label {

@@ -44,7 +44,7 @@ Grid {
                 visible: !itemRect.isCustom
                 anchors.fill: parent
                 text: itemRect.einfo != null ? itemRect.einfo.unified : ""
-                font.family: ImagesCache.emojiFontFamily
+                font.family: imagesCache.emojiFontFamily
                 font.pixelSize: Theme.headerSize - 6
                 renderType: Text.QtRendering
                 verticalAlignment: Text.AlignVCenter

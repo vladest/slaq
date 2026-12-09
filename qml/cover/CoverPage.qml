@@ -65,18 +65,18 @@ Item {
 
 //        CoverAction {
 //            iconSource: "image://theme/icon-cover-refresh"
-//            onTriggered: SlackClient.reconnect()
+//            onTriggered: slackClient.reconnect()
 //        }
 //    }
 
     Component.onCompleted: {
-        SlackClient.onInitSuccess.connect(reloadChannelList)
-        SlackClient.onChannelUpdated.connect(reloadChannelList)
-        SlackClient.onConnected.connect(hideConnectionMessage)
-        SlackClient.onReconnecting.connect(showReconnectingMessage)
-        SlackClient.onDisconnected.connect(showDisconnectedMessage)
-        SlackClient.onNetworkOff.connect(showNoNetworkMessage)
-        SlackClient.onNetworkOn.connect(hideNetworkMessage)
+        slackClient.onInitSuccess.connect(reloadChannelList)
+        slackClient.onChannelUpdated.connect(reloadChannelList)
+        slackClient.onConnected.connect(hideConnectionMessage)
+        slackClient.onReconnecting.connect(showReconnectingMessage)
+        slackClient.onDisconnected.connect(showDisconnectedMessage)
+        slackClient.onNetworkOff.connect(showNoNetworkMessage)
+        slackClient.onNetworkOn.connect(hideNetworkMessage)
     }
 
     function hideConnectionMessage() {
@@ -105,10 +105,10 @@ Item {
     }
 
     function reloadChannelList() {
-        title.text = SlackConfig.teamName()
+        title.text = navigationState.teamName
         unreadMessageCount = 0
 
-        SlackClient.getChannels().forEach(function(channel) {
+        slackClient.getChannels().forEach(function(channel) {
             if (channel.isOpen && channel.unreadCount > 0) {
                 unreadMessageCount += channel.unreadCount
             }

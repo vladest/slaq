@@ -61,7 +61,7 @@ LazyLoadDialog {
                 Layout.alignment: Qt.AlignHCenter
                 text: qsTr("Cancel DnD mode")
                 onClicked: {
-                    SlackClient.cancelDnD(teamId)
+                    slackClient.cancelDnD(teamId)
                     dndDialog.close()
                 }
             }
@@ -177,7 +177,7 @@ LazyLoadDialog {
             }
 
             console.log("set DnD for " + minutes + " minutes")
-            SlackClient.setDnD(teamId, minutes)
+            slackClient.setDnD(teamId, minutes)
         }
     }
 }

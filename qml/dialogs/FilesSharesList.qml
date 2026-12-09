@@ -19,25 +19,28 @@ Drawer {
     height: window.height - Theme.paddingMedium
     property int currentPage: -1
     property int totalPages: -1
-    property string teamId: (teamsSwipe.currentItem !== null && teamsSwipe.currentItem.item !== null)
-                            ? teamsSwipe.currentItem.item.teamId : ""
+    readonly property string teamId: navigationState.teamId
     property User selfUser: null
-    onTeamIdChanged: listView.model = undefined
+    onTeamIdChanged: {
+        close()
+        listView.model = undefined
+    }
 
     function fetchData() {
+        if (!listView.model) return
         if (radioGroup.checkedButton === allFilesButton) {
             listView.model.retreiveFilesFor("", "")
-        } else if (radioGroup.checkedButton === myFilesButton) {
+        } else if (radioGroup.checkedButton === myFilesButton && selfUser) {
             listView.model.retreiveFilesFor("", selfUser.userId)
-        } else if (radioGroup.checkedButton === channelFilesButton) {
-            listView.model.retreiveFilesFor(teamsSwipe.currentItem.item.currentChannelId, "")
+        } else if (radioGroup.checkedButton === channelFilesButton && navigationState.currentChannelId) {
+            listView.model.retreiveFilesFor(navigationState.currentChannelId, "")
         }
     }
 
     onOpened: {
-        selfUser = SlackClient.selfUser(teamId)
+        selfUser = slackClient.selfUser(teamId)
         if (listView.model === undefined) {
-            listView.model = SlackClient.getFilesSharesModel(teamId)
+            listView.model = slackClient.getFilesSharesModel(teamId)
             fetchData()
         }
     }
@@ -47,7 +50,7 @@ Drawer {
         downloadUrl = file.url_private_download.toString() ? file.url_private_download : file.url_private
         progressBar.value = 0
         downloadManager.saveAttachment(Window.window, downloadUrl, file.name, file.title,
-                                       file.mimetype, SlackClient.teamToken(teamId))
+                                       file.mimetype, slackClient.teamToken(teamId))
     }
 
     Connections {
@@ -136,7 +139,7 @@ Drawer {
                         height: delegate.availableHeight
                         source: fileShare.thumb_64.toString().length > 0 ?
                                     "team://" + teamId + "/" + fileShare.thumb_64 :
-                                    SlackClient.resourceForFileType(fileShare.filetype, fileShare.name)
+                                    slackClient.resourceForFileType(fileShare.filetype, fileShare.name)
                         RoundButton {
                             id: downloadButton
                             hoverEnabled: true
@@ -200,7 +203,7 @@ Drawer {
                         text: "\uD83D\uDDD1"
                         font.pixelSize: Theme.fontSizeLarge
                         onClicked: {
-                            SlackClient.deleteFile(teamId, fileShare.id)
+                            slackClient.deleteFile(teamId, fileShare.id)
                         }
                     }
                 }

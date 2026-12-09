@@ -43,7 +43,7 @@ Rectangle {
         } else if (youtubeParser.webPlayerAvailable) {
             youtubeParser.openWebPlayer(youtubeId, videoTitle)
         } else {
-            SlackClient.openExternalUrl(watchUrl)
+            slackClient.openExternalUrl(watchUrl)
         }
     }
 
@@ -146,7 +146,7 @@ Rectangle {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: SlackClient.openExternalUrl(youtubeCard.watchUrl)
+                onClicked: slackClient.openExternalUrl(youtubeCard.watchUrl)
             }
             ToolTip.visible: browserArea.containsMouse
             ToolTip.delay: 400
@@ -240,7 +240,7 @@ Rectangle {
                     text: qsTr("Open in Browser")
                     onClicked: {
                         youtubeCard.errorText = ""
-                        SlackClient.openExternalUrl(youtubeCard.watchUrl)
+                        slackClient.openExternalUrl(youtubeCard.watchUrl)
                     }
                 }
             }

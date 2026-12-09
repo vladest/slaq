@@ -101,10 +101,10 @@ Drawer {
             onSendMessage: function(content, blocksJson, accentColor) {
                 if (parentMessage != undefined) {
                     if (updating) {
-                        SlackClient.updateMessage(teamId, channel.id, content, messageSlackTime, blocksJson)
+                        slackClient.updateMessage(teamRoot.workspaceId, channel.id, content, messageSlackTime, blocksJson)
                         updating = false
                     } else {
-                        SlackClient.postMessage(teamRoot.teamId, channel.id, content,
+                        slackClient.postMessage(teamRoot.workspaceId, channel.id, content,
                                                 repliesDialog.activeThreadTs(), blocksJson, accentColor)
                     }
                 }

@@ -1,0 +1,1 @@
+Use lower camel case for C++ object instances exposed to QML, including application singletons and context properties (for example, `slackClient` and `navigationState`). Use upper camel case for registered QML type names.

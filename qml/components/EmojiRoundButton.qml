@@ -10,7 +10,7 @@ RoundButton {
 
     contentItem: Label {
         text: emojiButton.text
-        font.family: ImagesCache.emojiFontFamily
+        font.family: imagesCache.emojiFontFamily
         font.bold: emojiButton.font.bold
         font.pixelSize: emojiButton.iconPixelSize > 0
                         ? emojiButton.iconPixelSize

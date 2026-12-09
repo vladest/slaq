@@ -9,7 +9,7 @@ Control {
 
     readonly property string emojiName: (user != null && user.statusEmoji.length > 2)
                                         ? user.statusEmoji.slice(1, -1) : ""
-    readonly property bool isCustom: emojiName.length > 0 && ImagesCache.isCustomEmoji(emojiName)
+    readonly property bool isCustom: emojiName.length > 0 && imagesCache.isCustomEmoji(emojiName)
 
     hoverEnabled: true
     ToolTip.delay: 100
@@ -31,8 +31,8 @@ Control {
     Label {
         anchors.fill: parent
         visible: root.emojiName.length > 0 && !root.isCustom
-        text: root.emojiName.length > 0 ? ImagesCache.getEmojiByName(root.emojiName) : ""
-        font.family: ImagesCache.emojiFontFamily
+        text: root.emojiName.length > 0 ? imagesCache.getEmojiByName(root.emojiName) : ""
+        font.family: imagesCache.emojiFontFamily
         font.pixelSize: parent.height - 2
         font.italic: false
         font.underline: false

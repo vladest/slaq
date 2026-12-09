@@ -33,9 +33,9 @@ AbstractButton {
             return
         }
         if (reactedByMe) {
-            SlackClient.deleteReaction(teamId, channel.id, SlackTimestamp, reaction.name)
+            slackClient.deleteReaction(teamRoot.workspaceId, channel.id, SlackTimestamp, reaction.name)
         } else {
-            SlackClient.addReaction(teamId, channel.id, SlackTimestamp, reaction.name)
+            slackClient.addReaction(teamRoot.workspaceId, channel.id, SlackTimestamp, reaction.name)
         }
     }
 
@@ -65,7 +65,7 @@ AbstractButton {
                       ? reaction.emojiInfo.unified
                       : (reaction != null ? (":" + reaction.name + ":") : "")
                 font.family: (reaction != null && reaction.emojiInfo != null && reaction.emojiInfo.unified !== "")
-                             ? ImagesCache.emojiFontFamily : font.family
+                             ? imagesCache.emojiFontFamily : font.family
                 font.pixelSize: 16
                 renderType: Text.QtRendering
                 verticalAlignment: Text.AlignVCenter

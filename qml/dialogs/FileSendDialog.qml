@@ -34,7 +34,7 @@ LazyLoadDialog {
                 //DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
                 onClicked: {
                     page.uploading = true
-                    SlackClient.postFile(teamId, channelId, page.selectedFile, titleInput.text, commentInput.text)
+                    slackClient.postFile(teamId, channelId, page.selectedFile, titleInput.text, commentInput.text)
                 }
             }
             Button {
@@ -115,7 +115,7 @@ LazyLoadDialog {
         }
 
         Connections {
-            target: SlackClient
+            target: slackClient
             function onPostFileFail(teamId) {
                 handleFilePostFail()
             }

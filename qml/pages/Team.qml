@@ -13,22 +13,18 @@ import "../cover"
 Page {
     id: teamRoot
 
-    property var slackClient: null
+    required property var teamClient
+    required property string workspaceId
     property alias pageStack: pageStack
     property alias chatSelect: chatSelect
     property alias loaderIndicator: loaderIndicator
-    property string teamId: ""
-    property string teamName: ""
-    property string currentChannelId: pageStack.item != null && pageStack.item.channel != undefined ? pageStack.item.channel.id : ""
-    property string previousChannelId
     property bool loadingData: false
-    property int swipeIndex
 
-    onSlackClientChanged: {
-        if (slackClient !== null) {
-            console.log("starting test login for team", teamRoot.teamId, teamRoot.teamName)
+    Component.onCompleted: {
+        if (teamClient !== null) {
+            console.log("starting test login for team", teamRoot.workspaceId, teamRoot.title)
             loadingData = true
-            SlackClient.testLogin(teamRoot.teamId)
+            slackClient.testLogin(teamRoot.workspaceId)
         }
     }
 
@@ -55,18 +51,18 @@ Page {
         buttons: MessageDialog.Yes | MessageDialog.Cancel
         text: qsTr("You going to delete message. Are you sure?")
         onAccepted: {
-            SlackClient.deleteMessage(teamId, channelId, slackts)
+            slackClient.deleteMessage(teamRoot.workspaceId, channelId, slackts)
         }
     }
 
     Connections {
-        target: SlackClient
+        target: slackClient
         function onInitSuccess(teamId) {
-            if (teamRoot.teamId == teamId) {
-                var _lastChannelId = SlackClient.lastChannel(teamRoot.teamId);
-                console.log("loading page. adding channel component:", _lastChannelId, teamRoot.teamId)
+            if (teamRoot.workspaceId == teamId) {
+                var _lastChannelId = navigationState.channelForTeam(teamRoot.workspaceId) || slackClient.lastChannel(teamRoot.workspaceId);
+                console.log("loading page. adding channel component:", _lastChannelId, teamRoot.workspaceId)
                 if (_lastChannelId && _lastChannelId.length > 0) {
-                    var channel = SlackClient.getChannel(teamRoot.teamId, _lastChannelId);
+                    var channel = slackClient.getChannel(teamRoot.workspaceId, _lastChannelId);
                     pageStack.loadChannel(channel)
                 }
                 loadingData = false
@@ -78,14 +74,14 @@ Page {
             //pageStack.push(Qt.resolvedUrl("pages/LoginPage.qml"))
         }
         function onChannelJoined(teamId, channelId) {
-            if (teamRoot.teamId == teamId) {
-                var _chat = SlackClient.getChannel(teamRoot.teamId, channelId);
+            if (teamRoot.workspaceId == teamId) {
+                var _chat = slackClient.getChannel(teamRoot.workspaceId, channelId);
                 pageStack.loadChannel(_chat)
             }
         }
         function onChannelLeft(teamId, channelId) {
-            if (teamRoot.teamId == teamId) {
-                var _chat = SlackClient.getGeneralChannel(teamRoot.teamId);
+            if (teamRoot.workspaceId == teamId) {
+                var _chat = slackClient.getGeneralChannel(teamRoot.workspaceId);
                 pageStack.loadChannel(_chat)
             }
         }
@@ -120,6 +116,7 @@ Page {
                 }
 
                 console.warn("channel loader start for", channel.name)
+                navigationState.selectChannel(teamRoot.workspaceId, channel.id)
                 _channel = channel
                 if (pageStack.item != null) {
                     pageStack.item.channel = _channel

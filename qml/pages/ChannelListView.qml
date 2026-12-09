@@ -22,7 +22,7 @@ ListView {
     function leave(chatType, channelId, channelName) {
         switch (chatType) {
         case ChatsModel.Channel:
-            SlackClient.leaveChannel(teamRoot.teamId, channelId)
+            slackClient.leaveChannel(teamRoot.workspaceId, channelId)
             break
 
         case ChatsModel.Group:
@@ -30,7 +30,7 @@ ListView {
         case ChatsModel.Conversation:
             leaveDialog.name = channelName
             leaveDialog.channelId = channelId
-            leaveDialog.teamId = teamRoot.teamId
+            leaveDialog.teamId = teamRoot.workspaceId
             leaveDialog.open()
             break
         }
@@ -41,7 +41,7 @@ ListView {
         case ChatsModel.Channel:
             archiveDialog.name = channelName
             archiveDialog.channelId = channelId
-            archiveDialog.teamId = teamRoot.teamId
+            archiveDialog.teamId = teamRoot.workspaceId
             archiveDialog.open()
             break
         }
@@ -88,7 +88,7 @@ ListView {
         property string channelId: ""
         onTriggered: {
             console.time("switching_channel")
-            var channel = SlackClient.getChannel(teamRoot.teamId, channelId);
+            var channel = slackClient.getChannel(teamRoot.workspaceId, channelId);
             console.warn("got channel", channel.name)
             pageStack.loadChannel(channel)
         }
@@ -98,7 +98,7 @@ ListView {
         id: delegate
         text: model.Name
         hoverEnabled: true
-        highlighted: teamRoot.currentChannelId === model.Id
+        highlighted: navigationState.teamId === teamRoot.workspaceId && navigationState.currentChannelId === model.Id
         readonly property bool hasUnread: model.HasUnreads || model.UnreadCountDisplay > 0 || model.UnreadCount > 0 || model.UnreadCountPersonal > 0
         readonly property int badgeCount: model.Type === ChatsModel.Conversation
                                           ? Math.max(model.UnreadCountDisplay, model.UnreadCountPersonal, model.UnreadCount)
@@ -227,11 +227,10 @@ ListView {
         width: listView.width
 
         onClicked: {
-            if (model.Id === SlackClient.lastChannel(teamRoot.teamId)) {
+            if (model.Id === navigationState.currentChannelId) {
                 console.warn("Clicked on same channel")
                 return
             }
-            SlackClient.setActiveWindow(teamRoot.teamId, model.Id)
             chatChangeTimer.channelId = model.Id
             chatChangeTimer.start()
         }
@@ -250,7 +249,7 @@ ListView {
 
             MenuItem {
                 text: model.IsStarred ? qsTr("Remove from Starred") : qsTr("Add to Starred")
-                onTriggered: SlackClient.setConversationStar(teamRoot.teamId, model.Id, !model.IsStarred)
+                onTriggered: slackClient.setConversationStar(teamRoot.workspaceId, model.Id, !model.IsStarred)
             }
 
             MenuItem {

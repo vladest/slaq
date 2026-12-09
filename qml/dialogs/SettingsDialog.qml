@@ -46,7 +46,7 @@ LazyLoadDialog {
                 }
 
                 onReset: {
-                    SlackClient.clearSettingsAndRestartApp(true);
+                    slackClient.clearSettingsAndRestartApp(true);
                 }
 
                 onAccepted: {
@@ -55,23 +55,23 @@ LazyLoadDialog {
                     settings.desktopNotificationsEnabled = notificationsCheck.checked
                     settings.notificationDelaySeconds = notificationDelay.value
                     settings.sync()
-                    SlackOAuth.clientId = oauthClientIdField.text
-                    SlackOAuth.clientSecret = oauthClientSecretField.text
-                    SlackOAuth.redirectMode = oauthRedirectModeBox.currentIndex === 1
+                    slackOAuth.clientId = oauthClientIdField.text
+                    slackOAuth.clientSecret = oauthClientSecretField.text
+                    slackOAuth.redirectMode = oauthRedirectModeBox.currentIndex === 1
                         ? SlackOAuthManager.CustomUriScheme
                         : SlackOAuthManager.LoopbackServer
-                    SlackOAuth.loopbackHost = oauthLoopbackHostField.text
-                    SlackOAuth.loopbackPort = parseInt(oauthLoopbackPortField.text) || 8484
-                    SlackOAuth.loopbackPath = oauthLoopbackPathField.text
-                    SlackOAuth.loopbackCertPath = oauthCertPathField.text
-                    SlackOAuth.loopbackKeyPath = oauthKeyPathField.text
-                    SlackOAuth.customSchemeUri = oauthCustomSchemeField.text
-                    SlackOAuth.usePkce = oauthPkceCb.checked
-                    SlackOAuth.userScopes = oauthScopesField.text
-                    SlackOAuth.saveSettings()
+                    slackOAuth.loopbackHost = oauthLoopbackHostField.text
+                    slackOAuth.loopbackPort = parseInt(oauthLoopbackPortField.text) || 8484
+                    slackOAuth.loopbackPath = oauthLoopbackPathField.text
+                    slackOAuth.loopbackCertPath = oauthCertPathField.text
+                    slackOAuth.loopbackKeyPath = oauthKeyPathField.text
+                    slackOAuth.customSchemeUri = oauthCustomSchemeField.text
+                    slackOAuth.usePkce = oauthPkceCb.checked
+                    slackOAuth.userScopes = oauthScopesField.text
+                    slackOAuth.saveSettings()
                     settingsDialog.close()
                     if (settingsDialog.restart) {
-                        SlackClient.clearSettingsAndRestartApp(false);
+                        slackClient.clearSettingsAndRestartApp(false);
                     }
                 }
 
@@ -249,7 +249,7 @@ LazyLoadDialog {
                         TextField {
                             id: oauthClientIdField
                             Layout.fillWidth: true
-                            text: SlackOAuth.clientId
+                            text: slackOAuth.clientId
                             placeholderText: qsTr("Slack App Client ID")
                         }
                     }
@@ -261,7 +261,7 @@ LazyLoadDialog {
                             id: oauthClientSecretField
                             Layout.fillWidth: true
                             echoMode: TextInput.Password
-                            text: SlackOAuth.clientSecret
+                            text: slackOAuth.clientSecret
                             placeholderText: qsTr("Optional with PKCE")
                         }
                     }
@@ -276,7 +276,7 @@ LazyLoadDialog {
                                 qsTr("Local Loopback Server (HTTP/HTTPS)"),
                                 qsTr("Custom URI Scheme (PKCE)")
                             ]
-                            currentIndex: SlackOAuth.redirectMode === SlackOAuthManager.CustomUriScheme ? 1 : 0
+                            currentIndex: slackOAuth.redirectMode === SlackOAuthManager.CustomUriScheme ? 1 : 0
                         }
                     }
 
@@ -287,19 +287,19 @@ LazyLoadDialog {
                         TextField {
                             id: oauthLoopbackHostField
                             Layout.fillWidth: true
-                            text: SlackOAuth.loopbackHost
+                            text: slackOAuth.loopbackHost
                             placeholderText: "localhost"
                         }
                         TextField {
                             id: oauthLoopbackPortField
                             Layout.preferredWidth: 75
-                            text: SlackOAuth.loopbackPort.toString()
+                            text: slackOAuth.loopbackPort.toString()
                             validator: IntValidator { bottom: 1024; top: 65535 }
                         }
                         TextField {
                             id: oauthLoopbackPathField
                             Layout.fillWidth: true
-                            text: SlackOAuth.loopbackPath
+                            text: slackOAuth.loopbackPath
                             placeholderText: "/oauth/callback"
                         }
                     }
@@ -311,13 +311,13 @@ LazyLoadDialog {
                         TextField {
                             id: oauthCertPathField
                             Layout.fillWidth: true
-                            text: SlackOAuth.loopbackCertPath
+                            text: slackOAuth.loopbackCertPath
                             placeholderText: qsTr("Optional PEM cert for HTTPS loopback")
                         }
                         TextField {
                             id: oauthKeyPathField
                             Layout.fillWidth: true
-                            text: SlackOAuth.loopbackKeyPath
+                            text: slackOAuth.loopbackKeyPath
                             placeholderText: qsTr("Optional PEM key")
                         }
                     }
@@ -329,7 +329,7 @@ LazyLoadDialog {
                         TextField {
                             id: oauthCustomSchemeField
                             Layout.fillWidth: true
-                            text: SlackOAuth.customSchemeUri
+                            text: slackOAuth.customSchemeUri
                             placeholderText: "slaq://oauth/callback"
                         }
                     }
@@ -337,7 +337,7 @@ LazyLoadDialog {
                     CheckBox {
                         id: oauthPkceCb
                         text: qsTr("Enable PKCE (S256)")
-                        checked: oauthRedirectModeBox.currentIndex === 1 ? true : SlackOAuth.usePkce
+                        checked: oauthRedirectModeBox.currentIndex === 1 ? true : slackOAuth.usePkce
                         enabled: oauthRedirectModeBox.currentIndex === 0
                     }
 
@@ -347,13 +347,13 @@ LazyLoadDialog {
                         TextField {
                             id: oauthScopesField
                             Layout.fillWidth: true
-                            text: SlackOAuth.userScopes
+                            text: slackOAuth.userScopes
                         }
                         Button {
                             text: qsTr("Reset")
                             onClicked: {
-                                SlackOAuth.resetDefaultScopes()
-                                oauthScopesField.text = SlackOAuth.userScopes
+                                slackOAuth.resetDefaultScopes()
+                                oauthScopesField.text = slackOAuth.userScopes
                             }
                         }
                     }

@@ -34,7 +34,7 @@ Page {
         if (channel == null)
             return
         console.log("channel active", channelRoot.title);
-        SlackClient.setActiveWindow(teamRoot.teamId, channelRoot.channel.id);
+        slackClient.setActiveWindow(teamRoot.workspaceId, channelRoot.channel.id);
         if (!replieslist.visible) input.messageInput.forceActiveFocus()
         messagesListView.markLatest()
     }
@@ -48,13 +48,13 @@ Page {
     }
 
     Connections {
-        target: SlackClient
+        target: slackClient
         function onUserTyping(teamId, channelId, userName) {
             if (channelRoot.channel == null) {
                 return
             }
 
-            if (teamRoot.teamId === teamId && channelId === channelRoot.channel.id) {
+            if (teamRoot.workspaceId === teamId && channelId === channelRoot.channel.id) {
                 if (usersTyping.indexOf(userName) === -1) {
                     usersTyping.push(userName)
                 }
@@ -121,8 +121,8 @@ Page {
                             itemFocusOnUnselect: input.messageInput
                             function handleLink(link) {
                                 if (link.startsWith("slaq://channel/"))
-                                    SlackClient.joinChannel(teamRoot.teamId, link.slice(15))
-                                else SlackClient.openExternalUrl(link)
+                                    slackClient.joinChannel(teamRoot.workspaceId, link.slice(15))
+                                else slackClient.openExternalUrl(link)
                             }
                         }
                         Label { width: parent.width; visible: text.length > 0; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: channel ? channel.purpose : "" }
@@ -174,10 +174,10 @@ Page {
             placeholder: channel != null ? qsTr("Message #%1").arg(channel.name) : qsTr("Message...")
             onSendMessage: function(content, blocksJson, accentColor) {
                 if (updating) {
-                    SlackClient.updateMessage(teamId, channel.id, content, messageSlackTime, blocksJson)
+                    slackClient.updateMessage(teamRoot.workspaceId, channel.id, content, messageSlackTime, blocksJson)
                     updating = false
                 } else {
-                    SlackClient.postMessage(teamRoot.teamId, channel.id, content, "", blocksJson, accentColor)
+                    slackClient.postMessage(teamRoot.workspaceId, channel.id, content, "", blocksJson, accentColor)
                 }
             }
 
@@ -202,7 +202,7 @@ Page {
     }
 
     Component.onDestruction: {
-        //SlackClient.setActiveWindow(teamRoot.teamId, "")
+        //slackClient.setActiveWindow(teamRoot.workspaceId, "")
         if (channel == null)
             return
     }

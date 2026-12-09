@@ -28,7 +28,7 @@ MouseArea {
     property var messageInput
 
     function editMessage() {
-        if (model.User !== null && model.User.userId === teamRoot.slackClient.teamInfo().selfId) {
+        if (model.User !== null && model.User.userId === teamRoot.teamClient.teamInfo().selfId) {
             if (messageInput.updating === true) {
                 messageInput.updating = false
                 messageInput.loadForEdit("")
@@ -47,8 +47,8 @@ MouseArea {
         function onEmojiSelected(emoji) {
             emojiSelectorCalled = false
             if (emojiSelector.state === "reaction" && emoji !== "") {
-                SlackClient.addReaction(teamId, channel.id, model.SlackTimestamp,
-                                        ImagesCache.getNameByEmoji(emoji));
+                slackClient.addReaction(teamRoot.workspaceId, channel.id, model.SlackTimestamp,
+                                        imagesCache.getNameByEmoji(emoji));
             }
         }
     }
@@ -187,7 +187,7 @@ MouseArea {
                                 id: trashButton
                                 padding: 0
                                 visible: !isSearchResult &&
-                                         (model.User != null && model.User.userId === teamRoot.slackClient.teamInfo().selfId)
+                                         (model.User != null && model.User.userId === teamRoot.teamClient.teamInfo().selfId)
                                 text: "\uD83D\uDDD1"
                                 font.pixelSize: Theme.fontSizeLarge
                                 onClicked: {
@@ -199,7 +199,7 @@ MouseArea {
                                 padding: 0
                                 id: editButton
                                 visible: !isSearchResult && (model.User != null &&
-                                                             model.User.userId === teamRoot.slackClient.teamInfo().selfId)
+                                                             model.User.userId === teamRoot.teamClient.teamInfo().selfId)
                                 text: input.updating ? "✖" : "✎" //"💾"
                                 font.pixelSize: Theme.fontSizeLarge
                                 onClicked: {
@@ -269,7 +269,7 @@ MouseArea {
                     text: qsTr("Join huddle")
                     ToolTip.visible: hovered
                     ToolTip.text: modelData
-                    onClicked: SlackClient.openExternalUrl(modelData)
+                    onClicked: slackClient.openExternalUrl(modelData)
                 }
             }
 
@@ -288,10 +288,8 @@ MouseArea {
                     activeChannel: (typeof teamRoot === "undefined" || typeof channel === "undefined")
                                    ? true
                                    : (teamRoot != null && channel != null
-                                      && typeof teamsSwipe !== "undefined" && teamsSwipe != null
-                                      && teamsSwipe.currentItem != null && teamsSwipe.currentItem.item != null
-                                      && teamRoot.currentChannelId === channel.id
-                                      && teamId === teamsSwipe.currentItem.item.teamId)
+                                      && navigationState.currentChannelId === channel.id
+                                      && teamRoot.workspaceId === navigationState.teamId)
                 }
             }
         }
@@ -315,7 +313,7 @@ MouseArea {
 
                 Reaction {
                     reaction: Reactions[index]
-                    selfUserId: teamRoot.slackClient.teamInfo().selfId
+                    selfUserId: teamRoot.teamClient.teamInfo().selfId
                 }
             }
 
@@ -455,7 +453,7 @@ MouseArea {
 
     onClicked: {
         if (model.Permalink !== "") {
-            SlackClient.openExternalUrl(model.Permalink)
+            slackClient.openExternalUrl(model.Permalink)
         }
     }
 
@@ -464,10 +462,10 @@ MouseArea {
             console.log("local link", link)
             if (link.indexOf("slaq://channel") === 0) {
                 var id = link.replace("slaq://channel/", "")
-                SlackClient.joinChannel(teamRoot.teamId, id)
+                slackClient.joinChannel(teamRoot.workspaceId, id)
             }
         } else {
-            SlackClient.openExternalUrl(link)
+            slackClient.openExternalUrl(link)
         }
     }
 }

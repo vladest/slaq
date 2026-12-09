@@ -34,15 +34,15 @@ Drawer {
             id: reconnectButton
             text: qsTr("Reconnect")
             anchors.verticalCenter: parent.verticalCenter
-            enabled: !SlackClient.isOnline
+            enabled: !slackClient.isOnline
             onClicked: {
-                SlackClient.reconnectClient()
+                slackClient.reconnectClient()
             }
         }
     }
 
     Connections {
-        target: SlackClient
+        target: slackClient
         function onConnected(teamId) {
             statusMessage.text = qsTr("Connected")
             connectionPanel.reconnecting = false

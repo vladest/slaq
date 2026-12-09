@@ -18,24 +18,24 @@ LazyLoadDialog {
         focus: true
         title: qsTr("Sign in to Slack")
 
-        property bool showOAuthConfig: SlackOAuth.clientId.length === 0
-        property bool showManualSession: !SlackOAuth.embeddedLoginAvailable
+        property bool showOAuthConfig: slackOAuth.clientId.length === 0
+        property bool showManualSession: !slackOAuth.embeddedLoginAvailable
         property bool showTokenHelp: false
         readonly property string devToolsSnippet:
             "(() => { const m = Object.values(localStorage).join('\\n').match(/xoxc-[a-zA-Z0-9-]+/); return m ? m[0] : (window.boot_data?.api_token || 'Not in localStorage on this page: open https://app.slack.com/client or use DevTools -> Network -> filter api/ -> Payload -> token'); })()"
 
         function syncConfigToManager() {
-            SlackOAuth.clientId = clientIdField.text
-            SlackOAuth.clientSecret = clientSecretField.text
-            SlackOAuth.redirectMode = redirectModeBox.currentIndex === 1
+            slackOAuth.clientId = clientIdField.text
+            slackOAuth.clientSecret = clientSecretField.text
+            slackOAuth.redirectMode = redirectModeBox.currentIndex === 1
                 ? SlackOAuthManager.CustomUriScheme
                 : SlackOAuthManager.LoopbackServer
-            SlackOAuth.loopbackHost = loopbackHostField.text
-            SlackOAuth.loopbackPort = parseInt(loopbackPortField.text) || 8484
-            SlackOAuth.loopbackPath = loopbackPathField.text
-            SlackOAuth.customSchemeUri = customSchemeField.text
-            SlackOAuth.usePkce = pkceCheckBox.checked
-            SlackOAuth.saveSettings()
+            slackOAuth.loopbackHost = loopbackHostField.text
+            slackOAuth.loopbackPort = parseInt(loopbackPortField.text) || 8484
+            slackOAuth.loopbackPath = loopbackPathField.text
+            slackOAuth.customSchemeUri = customSchemeField.text
+            slackOAuth.usePkce = pkceCheckBox.checked
+            slackOAuth.saveSettings()
         }
 
         function copyToClipboard(textToCopy) {
@@ -50,7 +50,7 @@ LazyLoadDialog {
         }
 
         Connections {
-            target: SlackClient
+            target: slackClient
             function onAccessTokenSuccess(userId, teamId, team) {
                 sessionTokenField.text = ""
                 sessionCookieField.text = ""
@@ -59,12 +59,12 @@ LazyLoadDialog {
         }
 
         Connections {
-            target: SlackOAuth
+            target: slackOAuth
             function onBrowserOAuthRequested() {
                 loginTabs.currentIndex = 1
                 if (clientIdField.text.trim().length > 0) {
                     loginDialog.syncConfigToManager()
-                    SlackClient.startOAuthLogin(workspaceDomainField.text)
+                    slackClient.startOAuthLogin(workspaceDomainField.text)
                 } else {
                     loginDialog.showOAuthConfig = true
                     clientIdField.forceActiveFocus()
@@ -73,30 +73,30 @@ LazyLoadDialog {
         }
 
         onClosed: {
-            if (SlackOAuth.authenticating) {
-                SlackClient.cancelOAuthLogin()
+            if (slackOAuth.authenticating) {
+                slackClient.cancelOAuthLogin()
             }
         }
 
         footer: DialogButtonBox {
             Button {
-                visible: loginTabs.currentIndex === 0 && SlackOAuth.embeddedLoginAvailable && !loginDialog.showManualSession
-                text: SlackOAuth.authenticating ? qsTr("Signing in...") : qsTr("Sign in with Slack")
+                visible: loginTabs.currentIndex === 0 && slackOAuth.embeddedLoginAvailable && !loginDialog.showManualSession
+                text: slackOAuth.authenticating ? qsTr("Signing in...") : qsTr("Sign in with Slack")
                 highlighted: true
-                enabled: !SlackOAuth.authenticating
+                enabled: !slackOAuth.authenticating
                 DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
                 onClicked: {
-                    SlackOAuth.startEmbeddedLogin(workspaceDomainField.text)
+                    slackOAuth.startEmbeddedLogin(workspaceDomainField.text)
                 }
             }
 
             Button {
-                visible: loginTabs.currentIndex === 0 && (!SlackOAuth.embeddedLoginAvailable || loginDialog.showManualSession)
-                text: SlackOAuth.authenticating ? qsTr("Verifying session...") : qsTr("Sign In")
-                enabled: !SlackOAuth.authenticating && sessionTokenField.text.trim().length > 0
+                visible: loginTabs.currentIndex === 0 && (!slackOAuth.embeddedLoginAvailable || loginDialog.showManualSession)
+                text: slackOAuth.authenticating ? qsTr("Verifying session...") : qsTr("Sign In")
+                enabled: !slackOAuth.authenticating && sessionTokenField.text.trim().length > 0
                 DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
                 onClicked: {
-                    SlackClient.signInWithSessionToken(
+                    slackClient.signInWithSessionToken(
                         sessionTokenField.text,
                         sessionCookieField.text,
                         workspaceDomainField.text)
@@ -105,21 +105,21 @@ LazyLoadDialog {
 
             Button {
                 visible: loginTabs.currentIndex === 1
-                text: SlackOAuth.authenticating ? qsTr("Waiting for browser...") : qsTr("Sign in with OAuth 2.0")
-                enabled: !SlackOAuth.authenticating && clientIdField.text.trim().length > 0
+                text: slackOAuth.authenticating ? qsTr("Waiting for browser...") : qsTr("Sign in with OAuth 2.0")
+                enabled: !slackOAuth.authenticating && clientIdField.text.trim().length > 0
                 DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
                 onClicked: {
                     loginDialog.syncConfigToManager()
-                    SlackClient.startOAuthLogin(workspaceDomainField.text)
+                    slackClient.startOAuthLogin(workspaceDomainField.text)
                 }
             }
 
             Button {
-                text: SlackOAuth.authenticating ? qsTr("Cancel Sign-In") : qsTr("Cancel")
+                text: slackOAuth.authenticating ? qsTr("Cancel Sign-In") : qsTr("Cancel")
                 DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
                 onClicked: {
-                    if (SlackOAuth.authenticating) {
-                        SlackClient.cancelOAuthLogin()
+                    if (slackOAuth.authenticating) {
+                        slackClient.cancelOAuthLogin()
                     } else {
                         loginDialog.close()
                     }
@@ -145,33 +145,33 @@ LazyLoadDialog {
                 TextField {
                     id: workspaceDomainField
                     Layout.fillWidth: true
-                    enabled: !SlackOAuth.authenticating
-                    text: SlackOAuth.lastWorkspaceDomain
+                    enabled: !slackOAuth.authenticating
+                    text: slackOAuth.lastWorkspaceDomain
                     placeholderText: qsTr("e.g. myteam, myteam.slack.com, corp.enterprise.slack.com")
-                    onAccepted: SlackOAuth.lookupWorkspaceDomain(text)
+                    onAccepted: slackOAuth.lookupWorkspaceDomain(text)
                 }
 
                 Button {
-                    text: SlackOAuth.resolvingDomain ? qsTr("...") : qsTr("Lookup")
-                    enabled: !SlackOAuth.resolvingDomain && workspaceDomainField.text.trim().length > 0
-                    onClicked: SlackOAuth.lookupWorkspaceDomain(workspaceDomainField.text)
+                    text: slackOAuth.resolvingDomain ? qsTr("...") : qsTr("Lookup")
+                    enabled: !slackOAuth.resolvingDomain && workspaceDomainField.text.trim().length > 0
+                    onClicked: slackOAuth.lookupWorkspaceDomain(workspaceDomainField.text)
                 }
 
                 Button {
                     text: qsTr("Open in Browser")
-                    onClicked: SlackOAuth.openWorkspaceInBrowser(workspaceDomainField.text)
+                    onClicked: slackOAuth.openWorkspaceInBrowser(workspaceDomainField.text)
                 }
             }
 
             Label {
                 Layout.fillWidth: true
-                visible: SlackOAuth.resolvedTeamId.length > 0 || SlackOAuth.resolvedTeamName.length > 0
+                visible: slackOAuth.resolvedTeamId.length > 0 || slackOAuth.resolvedTeamName.length > 0
                 wrapMode: Text.Wrap
                 font.pixelSize: Theme.fontSizeSmall
                 text: qsTr("Workspace: %1 (%2)%3")
-                          .arg(SlackOAuth.resolvedTeamName.length > 0 ? SlackOAuth.resolvedTeamName : SlackOAuth.resolvedWorkspaceUrl)
-                          .arg(SlackOAuth.resolvedTeamId)
-                          .arg(SlackOAuth.resolvedSsoInfo.length > 0 ? " • " + SlackOAuth.resolvedSsoInfo : "")
+                          .arg(slackOAuth.resolvedTeamName.length > 0 ? slackOAuth.resolvedTeamName : slackOAuth.resolvedWorkspaceUrl)
+                          .arg(slackOAuth.resolvedTeamId)
+                          .arg(slackOAuth.resolvedSsoInfo.length > 0 ? " • " + slackOAuth.resolvedSsoInfo : "")
             }
 
             TabBar {
@@ -190,7 +190,7 @@ LazyLoadDialog {
             // Status / Feedback banner
             Frame {
                 Layout.fillWidth: true
-                visible: SlackOAuth.authenticating || SlackOAuth.statusMessage.length > 0
+                visible: slackOAuth.authenticating || slackOAuth.statusMessage.length > 0
 
                 ColumnLayout {
                     anchors.fill: parent
@@ -201,7 +201,7 @@ LazyLoadDialog {
                         spacing: Theme.paddingMedium
 
                         BusyIndicator {
-                            running: loginDialog.opened && (SlackOAuth.authenticating || SlackOAuth.resolvingDomain)
+                            running: loginDialog.opened && (slackOAuth.authenticating || slackOAuth.resolvingDomain)
                             visible: running
                             implicitWidth: 24
                             implicitHeight: 24
@@ -210,31 +210,31 @@ LazyLoadDialog {
                         Label {
                             Layout.fillWidth: true
                             wrapMode: Text.Wrap
-                            text: SlackOAuth.statusMessage
+                            text: slackOAuth.statusMessage
                         }
                     }
 
                     RowLayout {
                         Layout.fillWidth: true
                         visible: loginTabs.currentIndex === 1
-                                 && SlackOAuth.authenticating
-                                 && SlackOAuth.authorizationUrl.toString().length > 0
+                                 && slackOAuth.authenticating
+                                 && slackOAuth.authorizationUrl.toString().length > 0
                         spacing: Theme.paddingSmall
 
                         Button {
                             text: qsTr("Open Browser Again")
-                            onClicked: SlackOAuth.openAuthorizationUrlInBrowser()
+                            onClicked: slackOAuth.openAuthorizationUrlInBrowser()
                         }
 
                         Button {
                             text: qsTr("Copy Auth URL")
-                            onClicked: loginDialog.copyToClipboard(SlackOAuth.authorizationUrl.toString())
+                            onClicked: loginDialog.copyToClipboard(slackOAuth.authorizationUrl.toString())
                         }
                     }
 
                     RowLayout {
                         Layout.fillWidth: true
-                        visible: loginTabs.currentIndex === 1 && SlackOAuth.authenticating
+                        visible: loginTabs.currentIndex === 1 && slackOAuth.authenticating
                         spacing: Theme.paddingSmall
 
                         TextField {
@@ -247,7 +247,7 @@ LazyLoadDialog {
                             text: qsTr("Complete")
                             enabled: manualRedirectField.text.trim().length > 0
                             onClicked: {
-                                if (SlackOAuth.handleRedirectUrlString(manualRedirectField.text)) {
+                                if (slackOAuth.handleRedirectUrlString(manualRedirectField.text)) {
                                     manualRedirectField.text = ""
                                 }
                             }
@@ -276,8 +276,8 @@ LazyLoadDialog {
                         // Embedded Browser 1-Click Sign-In Card
                         GroupBox {
                             Layout.fillWidth: true
-                            visible: SlackOAuth.embeddedLoginAvailable
-                            title: qsTr("Embedded Browser Sign-In (%1)").arg(SlackOAuth.embeddedLoginBackend)
+                            visible: slackOAuth.embeddedLoginAvailable
+                            title: qsTr("Embedded Browser Sign-In (%1)").arg(slackOAuth.embeddedLoginBackend)
 
                             ColumnLayout {
                                 anchors.fill: parent
@@ -293,12 +293,12 @@ LazyLoadDialog {
                                     Layout.fillWidth: true
                                     implicitHeight: 40
                                     highlighted: true
-                                    enabled: !SlackOAuth.authenticating
-                                    text: SlackOAuth.authenticating
+                                    enabled: !slackOAuth.authenticating
+                                    text: slackOAuth.authenticating
                                           ? qsTr("Waiting for embedded sign-in...")
                                           : qsTr("Sign in with Slack")
                                     onClicked: {
-                                        SlackOAuth.startEmbeddedLogin(workspaceDomainField.text)
+                                        slackOAuth.startEmbeddedLogin(workspaceDomainField.text)
                                     }
                                 }
                             }
@@ -306,7 +306,7 @@ LazyLoadDialog {
 
                         ToolButton {
                             Layout.fillWidth: true
-                            visible: SlackOAuth.embeddedLoginAvailable
+                            visible: slackOAuth.embeddedLoginAvailable
                             text: (loginDialog.showManualSession ? "▾ " : "▸ ") + qsTr("Advanced: manual token / cURL sign-in")
                             onClicked: loginDialog.showManualSession = !loginDialog.showManualSession
                         }
@@ -330,15 +330,15 @@ LazyLoadDialog {
                                 TextField {
                                     id: curlPasteField
                                     Layout.fillWidth: true
-                                    enabled: !SlackOAuth.authenticating
+                                    enabled: !slackOAuth.authenticating
                                     placeholderText: qsTr("Paste \"Copy as cURL\" from DevTools Network tab...")
                                 }
 
                                 Button {
                                     text: qsTr("Import cURL")
-                                    enabled: !SlackOAuth.authenticating && curlPasteField.text.trim().length > 0
+                                    enabled: !slackOAuth.authenticating && curlPasteField.text.trim().length > 0
                                     onClicked: {
-                                        if (SlackOAuth.signInWithCurl(curlPasteField.text, workspaceDomainField.text)) {
+                                        if (slackOAuth.signInWithCurl(curlPasteField.text, workspaceDomainField.text)) {
                                             curlPasteField.text = ""
                                         }
                                     }
@@ -353,7 +353,7 @@ LazyLoadDialog {
                             TextField {
                                 id: sessionTokenField
                                 Layout.fillWidth: true
-                                enabled: !SlackOAuth.authenticating
+                                enabled: !slackOAuth.authenticating
                                 echoMode: TextInput.Password
                                 placeholderText: qsTr("xoxc-... (browser session token) or xoxp-... (user token)")
                             }
@@ -366,12 +366,12 @@ LazyLoadDialog {
                             TextField {
                                 id: sessionCookieField
                                 Layout.fillWidth: true
-                                enabled: !SlackOAuth.authenticating
+                                enabled: !slackOAuth.authenticating
                                 echoMode: TextInput.Password
                                 placeholderText: qsTr("xoxd-... (from browser cookies for .slack.com)")
                                 onAccepted: {
-                                    if (!SlackOAuth.authenticating && sessionTokenField.text.trim().length > 0) {
-                                        SlackClient.signInWithSessionToken(
+                                    if (!slackOAuth.authenticating && sessionTokenField.text.trim().length > 0) {
+                                        slackClient.signInWithSessionToken(
                                             sessionTokenField.text,
                                             sessionCookieField.text,
                                             workspaceDomainField.text)
@@ -450,7 +450,7 @@ LazyLoadDialog {
                         GroupBox {
                             Layout.fillWidth: true
                             visible: loginDialog.showOAuthConfig
-                            enabled: !SlackOAuth.authenticating
+                            enabled: !slackOAuth.authenticating
 
                             ColumnLayout {
                                 anchors.fill: parent
@@ -458,7 +458,7 @@ LazyLoadDialog {
 
                                 Label {
                                     Layout.fillWidth: true
-                                    visible: SlackOAuth.envCredentialsActive
+                                    visible: slackOAuth.envCredentialsActive
                                     wrapMode: Text.Wrap
                                     font.pixelSize: Theme.fontSizeSmall
                                     text: qsTr("Note: Credentials were initialized from environment variables (SLAQ_CLIENT_ID / SLAQ_CLIENT_SECRET).")
@@ -470,9 +470,9 @@ LazyLoadDialog {
                                     TextField {
                                         id: clientIdField
                                         Layout.fillWidth: true
-                                        text: SlackOAuth.clientId
+                                        text: slackOAuth.clientId
                                         placeholderText: qsTr("Slack App Client ID (e.g. 1234567890.1234567890)")
-                                        onEditingFinished: SlackOAuth.clientId = text
+                                        onEditingFinished: slackOAuth.clientId = text
                                     }
                                 }
 
@@ -482,10 +482,10 @@ LazyLoadDialog {
                                     TextField {
                                         id: clientSecretField
                                         Layout.fillWidth: true
-                                        text: SlackOAuth.clientSecret
+                                        text: slackOAuth.clientSecret
                                         echoMode: TextInput.Password
                                         placeholderText: qsTr("Optional with PKCE, or Slack App Client Secret")
-                                        onEditingFinished: SlackOAuth.clientSecret = text
+                                        onEditingFinished: slackOAuth.clientSecret = text
                                     }
                                 }
 
@@ -499,9 +499,9 @@ LazyLoadDialog {
                                             qsTr("Local Loopback Server (HTTP/HTTPS)"),
                                             qsTr("Custom URI Scheme (PKCE)")
                                         ]
-                                        currentIndex: SlackOAuth.redirectMode === SlackOAuthManager.CustomUriScheme ? 1 : 0
+                                        currentIndex: slackOAuth.redirectMode === SlackOAuthManager.CustomUriScheme ? 1 : 0
                                         onActivated: function(index) {
-                                            SlackOAuth.redirectMode = index === 1
+                                            slackOAuth.redirectMode = index === 1
                                                 ? SlackOAuthManager.CustomUriScheme
                                                 : SlackOAuthManager.LoopbackServer
                                             if (index === 1) {
@@ -518,26 +518,26 @@ LazyLoadDialog {
                                     TextField {
                                         id: loopbackHostField
                                         Layout.fillWidth: true
-                                        text: SlackOAuth.loopbackHost
+                                        text: slackOAuth.loopbackHost
                                         placeholderText: "localhost"
-                                        onTextChanged: SlackOAuth.loopbackHost = text
+                                        onTextChanged: slackOAuth.loopbackHost = text
                                     }
                                     TextField {
                                         id: loopbackPortField
                                         Layout.preferredWidth: 80
-                                        text: SlackOAuth.loopbackPort.toString()
+                                        text: slackOAuth.loopbackPort.toString()
                                         validator: IntValidator { bottom: 1024; top: 65535 }
                                         onTextChanged: {
                                             var p = parseInt(text)
-                                            if (!isNaN(p)) SlackOAuth.loopbackPort = p
+                                            if (!isNaN(p)) slackOAuth.loopbackPort = p
                                         }
                                     }
                                     TextField {
                                         id: loopbackPathField
                                         Layout.fillWidth: true
-                                        text: SlackOAuth.loopbackPath
+                                        text: slackOAuth.loopbackPath
                                         placeholderText: "/oauth/callback"
-                                        onTextChanged: SlackOAuth.loopbackPath = text
+                                        onTextChanged: slackOAuth.loopbackPath = text
                                     }
                                 }
 
@@ -548,18 +548,18 @@ LazyLoadDialog {
                                     TextField {
                                         id: customSchemeField
                                         Layout.fillWidth: true
-                                        text: SlackOAuth.customSchemeUri
+                                        text: slackOAuth.customSchemeUri
                                         placeholderText: "slaq://oauth/callback"
-                                        onTextChanged: SlackOAuth.customSchemeUri = text
+                                        onTextChanged: slackOAuth.customSchemeUri = text
                                     }
                                 }
 
                                 CheckBox {
                                     id: pkceCheckBox
                                     text: qsTr("Use PKCE (S256) — required for Custom URI Scheme")
-                                    checked: redirectModeBox.currentIndex === 1 ? true : SlackOAuth.usePkce
+                                    checked: redirectModeBox.currentIndex === 1 ? true : slackOAuth.usePkce
                                     enabled: redirectModeBox.currentIndex === 0
-                                    onCheckedChanged: SlackOAuth.usePkce = checked
+                                    onCheckedChanged: slackOAuth.usePkce = checked
                                 }
 
                                 RowLayout {
@@ -569,11 +569,11 @@ LazyLoadDialog {
                                         Layout.fillWidth: true
                                         readOnly: true
                                         selectByMouse: true
-                                        text: SlackOAuth.computedRedirectUri
+                                        text: slackOAuth.computedRedirectUri
                                     }
                                     Button {
                                         text: qsTr("Copy")
-                                        onClicked: loginDialog.copyToClipboard(SlackOAuth.computedRedirectUri)
+                                        onClicked: loginDialog.copyToClipboard(slackOAuth.computedRedirectUri)
                                     }
                                 }
                             }

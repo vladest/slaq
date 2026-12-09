@@ -17,7 +17,7 @@ Item {
         downloadUrl = file.url_private_download.toString() ? file.url_private_download : file.url_private
         progressBar.value = 0
         downloadManager.saveAttachment(Window.window, downloadUrl, file.name, file.title,
-                                       file.mimetype, SlackClient.teamToken(teamId))
+                                       file.mimetype, slackClient.teamToken(teamRoot.workspaceId))
     }
 
     Connections {
@@ -49,7 +49,7 @@ Item {
                     width: Math.max(1, Math.min(360, expandedImageWidth - 80))
                     height: Math.round(width * 9 / 16)
                     adjustThumbSize: false
-                    previewThumb: fileshare.thumb_video.toString() ? "team://" + teamId + "/" + fileshare.thumb_video : "qrc:/icons/video-thumbnail.png"
+                    previewThumb: fileshare.thumb_video.toString() ? "team://" + teamRoot.workspaceId + "/" + fileshare.thumb_video : "qrc:/icons/video-thumbnail.png"
                     videoUrl: fileshare.url_private_download.toString() ? fileshare.url_private_download : fileshare.url_private
                 }
             }

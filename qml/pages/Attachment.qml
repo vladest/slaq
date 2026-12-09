@@ -179,10 +179,8 @@ Column {
                     activeChannel: (typeof teamRoot === "undefined" || typeof channel === "undefined")
                                    ? true
                                    : (teamRoot != null && channel != null
-                                      && typeof teamsSwipe !== "undefined" && teamsSwipe != null
-                                      && teamsSwipe.currentItem != null && teamsSwipe.currentItem.item != null
-                                      && teamRoot.currentChannelId === channel.id
-                                      && teamId === teamsSwipe.currentItem.item.teamId)
+                                      && navigationState.currentChannelId === channel.id
+                                      && teamRoot.workspaceId === navigationState.teamId)
                 }
             }
         }

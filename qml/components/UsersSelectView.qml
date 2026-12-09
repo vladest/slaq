@@ -11,7 +11,7 @@ import ".."
 ColumnLayout {
     anchors.margins: 5
     Component.onCompleted: {
-        proxyModel.sourceModel = SlackClient.usersModel(teamRoot.teamId)
+        proxyModel.sourceModel = slackClient.usersModel(teamRoot.workspaceId)
         usersListView.model = proxyModel
         proxyModel.sourceModel.clearSelections()
         proxyModel.sorters = userSorter
@@ -89,7 +89,7 @@ ColumnLayout {
             text: qsTr("Join selected")
             enabled: proxyModel.sourceModel.selected
             onClicked: {
-                SlackClient.openChat(teamRoot.teamId, proxyModel.sourceModel.selectedUserIds())
+                slackClient.openChat(teamRoot.workspaceId, proxyModel.sourceModel.selectedUserIds())
                 proxyModel.sourceModel.clearSelections()
                 teamRoot.chatSelect.close()
             }

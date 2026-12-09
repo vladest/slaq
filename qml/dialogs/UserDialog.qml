@@ -51,8 +51,8 @@ LazyLoadDialog {
             target: emojiSelector
             function onEmojiSelected(emoji) {
                 if (emojiSelector.state === "userdialog" && emojiSelector.callerTeam === teamId && emoji !== "") {
-                    console.log("selected emoji", emoji, ImagesCache.getNameByEmoji(emoji))
-                    user.statusEmoji = ":"+ImagesCache.getNameByEmoji(emoji)+":"
+                    console.log("selected emoji", emoji, imagesCache.getNameByEmoji(emoji))
+                    user.statusEmoji = ":"+imagesCache.getNameByEmoji(emoji)+":"
                     userDataChanged = true
                 }
             }
@@ -76,12 +76,12 @@ LazyLoadDialog {
                 enabled: selectedFile !== "" || userDataChanged
                 onClicked: {
                     if (userDataChanged) {
-                        SlackClient.updateUserInfo(teamId, user)
+                        slackClient.updateUserInfo(teamId, user)
                     }
 
                     if (selectedFile !== "") {
                         calculateAvatar()
-                        SlackClient.updateUserAvatar(teamId, selectedFile, crop_w, crop_x, crop_y)
+                        slackClient.updateUserAvatar(teamId, selectedFile, crop_w, crop_x, crop_y)
                     }
                     close()
                 }

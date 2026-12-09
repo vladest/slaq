@@ -18,6 +18,7 @@
 #include "slackoauthmanager.h"
 #include "networkaccessmanagerfactory.h"
 #include "notificationlistener.h"
+#include "navigationstate.h"
 #include "filemodel.h"
 #include "emojiprovider.h"
 #include "imagescache.h"
@@ -38,7 +39,7 @@ Q_STATIC_LOGGING_CATEGORY(lcMain, "slaq.Main")
 int main(int argc, char *argv[])
 {
     QtSystemExceptionHandler exceptionHandler("");
-    qSetMessagePattern("%{time h:mm:ss.zzz} [%{if-debug}D%{endif}%{if-info}I%{endif}%{if-warning}W%{endif}%{if-critical}C%{endif}%{if-fatal}F%{endif}] %{if-category}%{category}%{endif} %{if-file}%{file}:%{if-line}%{line} %{message}");
+    qSetMessagePattern("%{time h:mm:ss.zzz} [%{if-debug}D%{endif}%{if-info}I%{endif}%{if-warning}W%{endif}%{if-critical}C%{endif}%{if-fatal}F%{endif}] %{if-category}%{category}%{endif} %{file}:%{line} %{message}");
     //qputenv("QT_QUICK_CONTROLS_MATERIAL_VARIANT", "Dense");
 //    qputenv("GST_DEBUG_NO_COLOR", "1");
 //    qputenv("GST_DEBUG", "4");
@@ -140,16 +141,20 @@ int main(int argc, char *argv[])
     };
     engine->rootContext()->setContextProperty("availableStyles", availableStyles);
     //instantiate ImageCache
-    engine->rootContext()->setContextProperty(QStringLiteral("ImagesCache"), ImagesCache::instance());
+    engine->rootContext()->setContextProperty(QStringLiteral("imagesCache"), ImagesCache::instance());
     engine->addImageProvider(QStringLiteral("emoji"), new EmojiProvider);
     engine->rootContext()->setContextProperty(QStringLiteral("emojiCategoriesModel"),
                                               ImagesCache::instance()->emojiCategoriesModel());
     QPointer<SlackClientThreadSpawner> _slackThread = new SlackClientThreadSpawner(qApp);
 
-    engine->rootContext()->setContextProperty(QStringLiteral("SlackClient"), _slackThread);
-    engine->rootContext()->setContextProperty(QStringLiteral("SlackOAuth"), _slackThread->oauthManager());
+    engine->rootContext()->setContextProperty(QStringLiteral("slackClient"), _slackThread);
+    engine->rootContext()->setContextProperty(QStringLiteral("slackOAuth"), _slackThread->oauthManager());
     engine->rootContext()->setContextProperty(QStringLiteral("teamsModel"), _slackThread->teamsModel());
-    engine->rootContext()->setContextProperty(QStringLiteral("SlackConfig"), SlackConfig::instance());
+    engine->rootContext()->setContextProperty(QStringLiteral("slackConfig"), SlackConfig::instance());
+    auto &navigation = NavigationState::instance();
+    navigation.setTeamsModel(_slackThread->teamsModel());
+    engine->rootContext()->setContextProperty(QStringLiteral("navigationState"), &navigation);
+    QObject::connect(_slackThread, &SlackClientThreadSpawner::teamLeft, &navigation, &NavigationState::removeTeam);
     _slackThread->start();
 
     // Listen for custom URI scheme OAuth callbacks forwarded by secondary launches.

@@ -210,6 +210,7 @@ set(SLAQ_SOURCES
     src/main.cpp
     src/slackclient.cpp
     src/slackoauthmanager.cpp
+    src/navigationstate.cpp
     src/slackconfig.cpp
     src/networkaccessmanagerfactory.cpp
     src/networkaccessmanager.cpp
@@ -237,6 +238,7 @@ set(SLAQ_HEADERS
     src/slacksecurity.h
     src/slackclient.h
     src/slackoauthmanager.h
+    src/navigationstate.h
     src/slackconfig.h
     src/networkaccessmanagerfactory.h
     src/networkaccessmanager.h

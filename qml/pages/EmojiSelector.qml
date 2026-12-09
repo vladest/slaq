@@ -26,20 +26,20 @@ Popup {
     property alias emojiPage: emojiPage
 
     function activeTeamId() {
-        return callerTeam.length > 0 ? callerTeam : SlackClient.lastTeam
+        return callerTeam.length > 0 ? callerTeam : navigationState.teamId
     }
 
     function refreshModel() {
-        if (!ImagesCache.databaseLoaded) {
+        if (!imagesCache.databaseLoaded) {
             currentEmojis = []
             return
         }
         var team = activeTeamId()
         var q = searchField.text.trim()
         if (q.length > 0) {
-            currentEmojis = ImagesCache.searchEmojis(q, team)
+            currentEmojis = imagesCache.searchEmojis(q, team)
         } else {
-            currentEmojis = ImagesCache.getEmojisByCategory(selectedCategory, team)
+            currentEmojis = imagesCache.getEmojisByCategory(selectedCategory, team)
         }
         emojiGridView.positionViewAtBeginning()
     }
@@ -53,7 +53,7 @@ Popup {
         var value = (!isCustom && einfo.unified !== "") ? einfo.unified : (":" + shortName + ":")
         emojiSelected(value)
         if (shortName.length > 0) {
-            ImagesCache.addLastUsedEmoji(activeTeamId(), shortName)
+            imagesCache.addLastUsedEmoji(activeTeamId(), shortName)
         }
         emojiPopup.close()
     }
@@ -77,7 +77,7 @@ Popup {
         hoveredShortName = ""
         hoveredName = ""
         searchField.text = ""
-        lastUsed.model = ImagesCache.getLastUsedEmojisModel(activeTeamId())
+        lastUsed.model = imagesCache.getLastUsedEmojisModel(activeTeamId())
         refreshModel()
         searchField.forceActiveFocus()
     }
@@ -87,7 +87,7 @@ Popup {
     }
 
     Connections {
-        target: ImagesCache
+        target: imagesCache
         function onEmojisDatabaseReaded() {
             if (emojiPopup.opened) {
                 emojiPopup.refreshModel()
@@ -263,7 +263,7 @@ Popup {
                             visible: !cellRect.isCustom
                             anchors.fill: parent
                             text: cellRect.einfo != null ? cellRect.einfo.unified : ""
-                            font.family: ImagesCache.emojiFontFamily
+                            font.family: imagesCache.emojiFontFamily
                             font.pixelSize: Theme.headerSize - 6
                             renderType: Text.QtRendering
                             verticalAlignment: Text.AlignVCenter
@@ -295,7 +295,7 @@ Popup {
                     anchors.centerIn: parent
                     visible: emojiPopup.currentEmojis.length === 0
                     opacity: 0.6
-                    text: !ImagesCache.databaseLoaded
+                    text: !imagesCache.databaseLoaded
                           ? qsTr("Loading emojis...")
                           : (searchField.text.trim().length > 0
                              ? qsTr("No matching emojis")

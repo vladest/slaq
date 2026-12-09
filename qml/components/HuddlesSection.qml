@@ -11,7 +11,7 @@ Column {
     property int revision: 0
     readonly property var rooms: {
         huddleSection.revision
-        return SlackClient && teamId ? SlackClient.activeHuddles(teamId) : []
+        return slackClient && teamId ? slackClient.activeHuddles(teamId) : []
     }
     property string selectedId: ""
     readonly property var selectedRoom: rooms.find(room => room.id === selectedId)
@@ -19,7 +19,7 @@ Column {
 
     function roomTitle(room) {
         if (room.name) return room.name
-        const channel = room.channel ? SlackClient.getChannel(teamId, room.channel) : null
+        const channel = room.channel ? slackClient.getChannel(teamId, room.channel) : null
         return channel ? channel.readableName || channel.name : qsTr("Huddle")
     }
     function countLabel(room) {
@@ -31,7 +31,7 @@ Column {
         card.open()
     }
     Connections {
-        target: SlackClient
+        target: slackClient
         function onHuddlesChanged(teamId) {
             if (teamId === huddleSection.teamId)
                 ++huddleSection.revision
@@ -166,7 +166,7 @@ Column {
                 visible: !!huddleSection.selectedRoom?.link
                 ToolTip.visible: hovered
                 ToolTip.text: huddleSection.selectedRoom?.link || ""
-                onClicked: SlackClient.openExternalUrl(huddleSection.selectedRoom.link)
+                onClicked: slackClient.openExternalUrl(huddleSection.selectedRoom.link)
             }
         }
     }

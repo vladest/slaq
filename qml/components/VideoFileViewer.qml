@@ -60,7 +60,7 @@ Item {
     }
 
     Connections {
-        target: SlackClient
+        target: slackClient
         function onAttachmentVideoReady(player, source, error) {
             if (player !== video) return
             videoItem.preparing = false
@@ -157,7 +157,7 @@ Item {
                     text: qsTr("Open in Browser")
                     onClicked: {
                         video.stop()
-                        SlackClient.openExternalUrl(videoItem.externalUrl)
+                        slackClient.openExternalUrl(videoItem.externalUrl)
                         videoItem.closeRequested()
                     }
                 }
@@ -272,7 +272,7 @@ Item {
                 }
                 onClicked: {
                     video.stop()
-                    SlackClient.openExternalUrl(videoItem.externalUrl)
+                    slackClient.openExternalUrl(videoItem.externalUrl)
                 }
             }
         }
@@ -297,7 +297,7 @@ Item {
         }
         if (!directPlay && !video.source.toString()) {
             preparing = true
-            inlineError = SlackClient.setMediaSource(video, teamId, videoUrl)
+            inlineError = slackClient.setMediaSource(video, teamRoot.workspaceId, videoUrl)
             if (inlineError) preparing = false
             return
         }

@@ -14,7 +14,7 @@ Drawer {
         textToShowUrl = url
         textToShowName = name
         textToShowUserName = userName
-        downloadManager.append(url, "buffer", SlackClient.teamToken(teamId))
+        downloadManager.append(url, "buffer", slackClient.teamToken(teamId))
     }
 
     width: drawerTextArea.paintedWidth > 0.66 * window.width ?

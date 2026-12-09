@@ -13,7 +13,7 @@ Item {
         anchors.fill: parent
         asynchronous: true
         fillMode: Image.PreserveAspectFit
-        source: "team://" + teamId + "/" + fileshare.thumb_360
+        source: "team://" + teamRoot.workspaceId + "/" + fileshare.thumb_360
         sourceSize: fileshare.thumb_360_size
         visible: !imageItem.expanded
     }
@@ -23,7 +23,7 @@ Item {
         anchors.fill: parent
         //to preserve memory, cache is turned off, so to see animation again need to re-expand image
         //TODO: create settings to change the behavior
-        source: imageItem.expanded ? "team://" + teamId + "/" + fileshare.url_private : ""
+        source: imageItem.expanded ? "team://" + teamRoot.workspaceId + "/" + fileshare.url_private : ""
         asynchronous: true
         fillMode: Image.PreserveAspectFit
         visible: imageItem.expanded
@@ -47,8 +47,8 @@ Item {
     }
 
     function clicked() {
-        if (SlackClient.isDevice) {
-            pageStack.setSource(Qt.resolvedUrl("SlackImage.qml"), {"model": fileshare, "teamId": teamId})
+        if (slackClient.isDevice) {
+            pageStack.setSource(Qt.resolvedUrl("SlackImage.qml"), {"model": fileshare, "teamId": teamRoot.workspaceId})
         } else {
             imageItem.expanded = !imageItem.expanded
         }

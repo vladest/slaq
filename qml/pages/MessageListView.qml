@@ -42,7 +42,7 @@ ListView {
             console.log("mark latest", count, channelRoot.channel.name, atBottom)
             currentIndex = 0
             markedReadInSession = true
-            SlackClient.markChannel(teamRoot.teamId, channelRoot.channel.type, channelRoot.channel.id)
+            slackClient.markChannel(teamRoot.workspaceId, channelRoot.channel.type, channelRoot.channel.id)
         }
     }
 
@@ -56,8 +56,8 @@ ListView {
     }
 
     Connections {
-        target: teamsSwipe
-        function onCurrentIndexChanged() {
+        target: navigationState
+        function onTeamChanged() {
             if (readTimer.running) {
                 readTimer.stop()
                 forceMarkLatest()
@@ -76,8 +76,8 @@ ListView {
     function doMarkLatest() {
         if (channelRoot.channel == null)
             return
-        if (appActive && teamId === SlackClient.lastTeam
-                && SlackClient.lastChannel(teamRoot.teamId) === channelRoot.channel.id
+        if (appActive && teamRoot.workspaceId === navigationState.teamId
+                && navigationState.currentChannelId === channelRoot.channel.id
                 && count > 0) {
             forceMarkLatest()
         } else {
@@ -92,13 +92,13 @@ ListView {
     function loadMessages() {
         if (channelRoot.channel == null)
             return
-        console.log("load messages start", channelRoot.channel.name, teamRoot.teamId, channelRoot.channel.type)
+        console.log("load messages start", channelRoot.channel.name, teamRoot.workspaceId, channelRoot.channel.type)
         markedReadInSession = false
         unreadDividerTs = channelRoot.channel.lastReadTs
-        msgListView.model = teamRoot.slackClient.currentChatsModel().messages(channelRoot.channel.id)
+        msgListView.model = teamRoot.teamClient.currentChatsModel().messages(channelRoot.channel.id)
         inputEnabled = true
         updateFirstUnreadIndex()
-        SlackClient.loadMessages(teamRoot.teamId, channelRoot.channel.id)
+        slackClient.loadMessages(teamRoot.workspaceId, channelRoot.channel.id)
     }
 
     Connections {
@@ -158,12 +158,12 @@ ListView {
     }
 
     Connections {
-        target: SlackClient
+        target: slackClient
         enabled: !isReplies
         function onLoadMessagesSuccess(teamId, channelId) {
-            if (teamId === teamRoot.teamId && channelRoot.channel != null && channelId === channelRoot.channel.id) {
-                console.log("load messages success", channelRoot.channel.name, teamId, teamRoot.teamId)
-                msgListView.model = teamRoot.slackClient.currentChatsModel().messages(channelId)
+            if (teamId === teamRoot.workspaceId && channelRoot.channel != null && channelId === channelRoot.channel.id) {
+                console.log("load messages success", channelRoot.channel.name, teamId, teamRoot.workspaceId)
+                msgListView.model = teamRoot.teamClient.currentChatsModel().messages(channelId)
                 inputEnabled = true
                 updateFirstUnreadIndex()
                 loadCompleted()
@@ -171,7 +171,7 @@ ListView {
             }
         }
         function onLoadMessagesFail(teamId) {
-            if (teamId === teamRoot.teamId) {
+            if (teamId === teamRoot.workspaceId) {
                 console.warn("Load messages fail")
                 loadCompleted()
             }

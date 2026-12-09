@@ -25,7 +25,7 @@ ColumnLayout {
         enabled: newChName.text.length > 0
         text: qsTr("Create channel")
         onClicked: {
-            SlackClient.createChat(teamRoot.teamId, newChName.text, newChIsPrivate.checked)
+            slackClient.createChat(teamRoot.workspaceId, newChName.text, newChIsPrivate.checked)
         }
     }
 
@@ -35,12 +35,12 @@ ColumnLayout {
         Layout.fillHeight: true
 
         Component.onCompleted: {
-            SlackClient.loadBrowseableChannels(teamRoot.teamId)
+            slackClient.loadBrowseableChannels(teamRoot.workspaceId)
         }
 
         SFPM.SortFilterProxyModel {
             id: proxyModel
-            sourceModel: SlackClient.chatsModel(teamRoot.teamId)
+            sourceModel: slackClient.chatsModel(teamRoot.workspaceId)
             sorters: SFPM.StringSorter {
                 roleName: "Name"
                 caseSensitivity: Qt.CaseInsensitive
@@ -80,7 +80,7 @@ ColumnLayout {
             width: listView.width
 
             onClicked: {
-                SlackClient.joinChannel(teamRoot.teamId, model.Id)
+                slackClient.joinChannel(teamRoot.workspaceId, model.Id)
                 teamRoot.chatSelect.close()
             }
         }

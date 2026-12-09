@@ -35,13 +35,13 @@ LazyLoadDialog {
 
                 Label {
                     x: aboutDialog.padding
-                    text: "Slaq " + SlackClient.version
+                    text: "Slaq " + slackClient.version
                     font.pointSize: Theme.fontSizeHuge
                 }
 
                 Label {
                     x: aboutDialog.padding
-                    text: "built at " + SlackClient.buildTime
+                    text: "built at " + slackClient.buildTime
                     font.pointSize: Theme.fontSizeSmall
                 }
 
@@ -66,7 +66,7 @@ LazyLoadDialog {
                     width: parent.width - Theme.paddingLarge * 2
                     font.pointSize: Theme.fontSizeSmall
                     text: qsTr("Source code and issues in <a href='%1'>Github</a>.").arg("https://github.com/sandsmark/slaq")
-                    onLinkActivated: function(link) { SlackClient.openExternalUrl(link) }
+                    onLinkActivated: function(link) { slackClient.openExternalUrl(link) }
                 }
             }
         }

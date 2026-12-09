@@ -61,9 +61,10 @@ ApplicationWindow {
 
     Action {
         shortcut: "Ctrl+D"
+        enabled: navigationState.currentChannelId.length > 0
         onTriggered: {
             console.log("ctrl-d")
-            SlackClient.dumpChannel(teamsSwipe.currentItem.item.teamId, teamsSwipe.currentItem.item.currentChannelId);
+            slackClient.dumpChannel(navigationState.teamId, navigationState.currentChannelId);
         }
     }
 
@@ -104,11 +105,8 @@ ApplicationWindow {
         id: notifications
         enabled: Qt.platform.os === "linux" && settings.desktopNotificationsEnabled
         delaySeconds: settings.notificationDelaySeconds
-        viewedConversation: {
-            const team = teamsSwipe.currentItem ? teamsSwipe.currentItem.item : null
-            return window.active && window.visible && team && team.currentChannelId
-                    ? [team.teamId, team.currentChannelId] : []
-        }
+        viewedConversation: window.active && window.visible && navigationState.currentChannelId
+                            ? [navigationState.teamId, navigationState.currentChannelId] : []
     }
 
     property alias leaveDialog: leaveDialog
@@ -121,7 +119,7 @@ ApplicationWindow {
         question: qsTr("Are you sure you wish to archive channel ") + name + "?"
         title: qsTr("Channel archive")
         onAccepted: {
-            SlackClient.archiveChannel(teamId, channelId)
+            slackClient.archiveChannel(teamId, channelId)
         }
     }
 
@@ -130,7 +128,7 @@ ApplicationWindow {
         property string channelId
         property string teamId
         onAccepted: {
-            SlackClient.closeChat(teamId, channelId)
+            slackClient.closeChat(teamId, channelId)
         }
     }
 
@@ -172,7 +170,7 @@ ApplicationWindow {
     }
 
     Connections {
-        target: SlackClient
+        target: slackClient
         function onDesktopNotification(teamId, channelId, title, body) {
             notifications.enqueue(teamId, channelId, title, body)
         }
@@ -191,7 +189,7 @@ ApplicationWindow {
                 Layout.leftMargin: Theme.headerSize/3
                 background: Rectangle {
                     anchors.centerIn: parent
-                    color: SlackClient.isOnline ? "green" : "red"
+                    color: slackClient.isOnline ? "green" : "red"
                     implicitHeight: Theme.headerSize/3
                     implicitWidth: Theme.headerSize/3
                     radius: implicitWidth/2
@@ -276,21 +274,21 @@ ApplicationWindow {
                             }
                             onClicked: {
                                 console.time("team_switching")
-                                SlackClient.lastTeam = model.teamId
-                                console.log("set last team", SlackClient.lastTeam)
+                                slackClient.lastTeam = model.teamId
+                                console.log("set last team", slackClient.lastTeam)
                                 teamsSwipe.indexToLoad = index
                             }
                             Connections {
-                                target: SlackClient
+                                target: slackClient
                                 function onChannelCountersUpdated(teamId, channelId, unreadMessages, unreadPersonalMessages) {
                                     if (teamId === model.teamId) {
                                         //unread_messages
                                         var totalIm = 0;
                                         if (unreadMessages >= 0) {
-                                            var total = SlackClient.getTotalUnread(teamId, ChatsModel.Channel, false)
-                                            totalIm = SlackClient.getTotalUnread(teamId, ChatsModel.Group, false)
-                                            totalIm += SlackClient.getTotalUnread(teamId, ChatsModel.Conversation, false)
-                                            totalIm += SlackClient.getTotalUnread(teamId, ChatsModel.MultiUserConversation, false)
+                                            var total = slackClient.getTotalUnread(teamId, ChatsModel.Channel, false)
+                                            totalIm = slackClient.getTotalUnread(teamId, ChatsModel.Group, false)
+                                            totalIm += slackClient.getTotalUnread(teamId, ChatsModel.Conversation, false)
+                                            totalIm += slackClient.getTotalUnread(teamId, ChatsModel.MultiUserConversation, false)
                                             tabButton.unreadChannelMessages = total
 
                                         } else {
@@ -298,10 +296,9 @@ ApplicationWindow {
                                             tabButton.unreadChannelMessages++
                                         }
                                         if (unreadPersonalMessages >= 0) {
-                                            totalIm += SlackClient.getTotalUnread(teamId, ChatsModel.Channel, true)
+                                            totalIm += slackClient.getTotalUnread(teamId, ChatsModel.Channel, true)
                                         }
                                         tabButton.unreadIMMessages = totalIm
-
                                         window.recalcUnread()
                                     }
                                 }
@@ -313,7 +310,7 @@ ApplicationWindow {
                                 MenuItem {
                                     text: qsTr("Leave")
                                     onTriggered: {
-                                        SlackClient.leaveTeam(model.teamId)
+                                        slackClient.leaveTeam(model.teamId)
                                     }
                                 }
                             }
@@ -323,7 +320,7 @@ ApplicationWindow {
 
                 ToolButton {
                     text: "➕"
-                    font.family: ImagesCache.emojiFontFamily
+                    font.family: imagesCache.emojiFontFamily
                     font.pixelSize: 20
                     onClicked: {
                         loginDialog.open()
@@ -370,8 +367,8 @@ ApplicationWindow {
                             SidebarIcon { anchors.centerIn: parent; symbol: "search"; stroke: Theme.muted(window.palette) }
                         }
                         onClicked: {
-                            if (teamsSwipe.currentItem && teamsSwipe.currentItem.item && searchInput.text.trim().length > 0) {
-                                SlackClient.searchMessages(teamsSwipe.currentItem.item.teamId, searchInput.text)
+                            if (navigationState.teamId.length > 0 && searchInput.text.trim().length > 0) {
+                                slackClient.searchMessages(navigationState.teamId, searchInput.text)
                             } else {
                                 searchInput.forceActiveFocus()
                             }
@@ -391,8 +388,8 @@ ApplicationWindow {
                         selectByMouse: true
                         background: Item {}
                         onAccepted: {
-                            if (teamsSwipe.currentItem && teamsSwipe.currentItem.item && searchInput.text.trim().length > 0) {
-                                SlackClient.searchMessages(teamsSwipe.currentItem.item.teamId, searchInput.text)
+                            if (navigationState.teamId.length > 0 && searchInput.text.trim().length > 0) {
+                                slackClient.searchMessages(navigationState.teamId, searchInput.text)
                             }
                         }
                     }
@@ -526,6 +523,7 @@ ApplicationWindow {
 
         onCurrentIndexChanged: {
             console.warn("teamsSwipe current index", teamsSwipe.currentIndex)
+            navigationState.setWorkspaceIndex(currentIndex)
             switchTeam()
         }
 
@@ -534,7 +532,7 @@ ApplicationWindow {
             model: teamsModel
             onCountChanged: {
                 console.log("count: " + count)
-                if (count === 0 && SlackClient.lastTeam === "") {
+                if (count === 0 && slackClient.lastTeam === "") {
                     loginDialog.open()
                 }
             }
@@ -543,12 +541,10 @@ ApplicationWindow {
                 id: teamloader
                 active: false
                 asynchronous: true
-                property string teamId: model.teamId
                 sourceComponent: Team {
-                    slackClient: SlackClient.slackClient(model.teamId)
-                    teamId: model.teamId
-                    teamName: model.name
-                    swipeIndex: teamloader.SwipeView.index
+                    workspaceId: model.teamId
+                    title: model.name
+                    teamClient: slackClient.slackClient(model.teamId)
                 }
                 SwipeView.onIsCurrentItemChanged: {
                     if (SwipeView.isCurrentItem && item !== null) {
@@ -557,7 +553,7 @@ ApplicationWindow {
                     }
                 }
                 Component.onCompleted: {
-                    if (model.teamId === SlackClient.lastTeam) {
+                    if (model.teamId === slackClient.lastTeam) {
                         teamsSwipe.indexToLoad = index
                         teamloader.active = true
                     }

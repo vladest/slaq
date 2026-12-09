@@ -63,14 +63,14 @@ Page {
     }
 
     Component.onCompleted: {
-        SlackClient.onTestLoginSuccess.connect(handleLoginTestSuccess)
-        SlackClient.onTestLoginFail.connect(handleLoginTestFail)
-        SlackClient.onInitSuccess.connect(handleInitSuccess)
-        SlackClient.onInitFail.connect(handleInitFail)
-        SlackClient.onTestConnectionFail.connect(handleConnectionFail)
+        slackClient.onTestLoginSuccess.connect(handleLoginTestSuccess)
+        slackClient.onTestLoginFail.connect(handleLoginTestFail)
+        slackClient.onInitSuccess.connect(handleInitSuccess)
+        slackClient.onInitFail.connect(handleInitFail)
+        slackClient.onTestConnectionFail.connect(handleConnectionFail)
 
         errorMessage = ""
-        if (firstView || SlackConfig.hasUserInfo()) {
+        if (firstView || slackConfig.hasUserInfo()) {
             firstView = false
         } else {
             loading = false
@@ -79,11 +79,11 @@ Page {
     }
 
     Component.onDestruction: {
-        SlackClient.onTestLoginSuccess.disconnect(handleLoginTestSuccess)
-        SlackClient.onTestLoginFail.disconnect(handleLoginTestFail)
-        SlackClient.onInitSuccess.disconnect(handleInitSuccess)
-        SlackClient.onInitFail.disconnect(handleInitFail)
-        SlackClient.onTestConnectionFail.disconnect(handleConnectionFail)
+        slackClient.onTestLoginSuccess.disconnect(handleLoginTestSuccess)
+        slackClient.onTestLoginFail.disconnect(handleLoginTestFail)
+        slackClient.onInitSuccess.disconnect(handleInitSuccess)
+        slackClient.onInitFail.disconnect(handleInitFail)
+        slackClient.onTestConnectionFail.disconnect(handleConnectionFail)
     }
 
     StackView.onActivating: {
@@ -95,15 +95,15 @@ Page {
         console.log("init loading")
         loading = true
 
-        if (SlackConfig.hasUserInfo()) {
+        if (slackConfig.hasUserInfo()) {
             loadMessage = qsTr("Loading")
         } else {
-            //SlackClient.testLogin()
+            //slackClient.testLogin()
         }
     }
 
     function handleLoginTestSuccess(userId, teamId, teamName) {
-        SlackClient.startClient()
+        slackClient.startClient()
         loadMessage = qsTr("Loading")
     }
 

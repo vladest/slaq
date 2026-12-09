@@ -19,11 +19,10 @@ Drawer {
     property int totalPages: -1
 
     Connections {
-        target: SlackClient
-        function onSearchResultsReady(query, page, pages) {
-            if (listView.model == null) {
-                listView.model = SlackClient.getSearchMessages(teamsSwipe.currentItem.item.teamId)
-            }
+        target: slackClient
+        function onSearchResultsReady(query, page, pages, teamId) {
+            if (teamId !== navigationState.teamId) return
+            listView.model = slackClient.getSearchMessages(teamId)
             searchResultsDialog.searchQuery = query
             searchResultsDialog.currentPage = page
             searchResultsDialog.totalPages = pages
@@ -32,6 +31,14 @@ Drawer {
         }
         function onSearchStarted() {
             busy.visible = true
+        }
+    }
+
+    Connections {
+        target: navigationState
+        function onTeamChanged() {
+            searchResultsDialog.close()
+            listView.model = null
         }
     }
 

@@ -44,6 +44,7 @@ public:
     QString version() const;
     Q_INVOKABLE bool openExternalUrl(const QString &url) const;
     Q_INVOKABLE QString sanitizeFilename(const QString &name) const;
+
 signals:
     void huddlesChanged(const QString &teamId);
     void attachmentVideoReady(QObject *player, const QUrl &source, const QString &error);
@@ -87,7 +88,7 @@ signals:
     void lastTeamChanged(QString lastTeam);
     void teamLeft(const QString& teamId);
     void onlineChanged(bool isOnline);
-    void searchResultsReady(const QString& query, int page, int pages);
+    void searchResultsReady(const QString& query, int page, int pages, const QString &teamId);
     void userTyping(const QString& teamId, const QString& channelId, const QString& userName);
 
     void chatsModelChanged(const QString& teamId, ChatsModel* chatsModel);

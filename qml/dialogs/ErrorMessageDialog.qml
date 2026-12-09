@@ -7,7 +7,7 @@ DD.MessageDialog {
     property int timeout: 0
 
     property Connections conn: Connections {
-        target: SlackClient
+        target: slackClient
         function onError(err) {
             showError(err.domain, err.error_str, err.details, err.timeout)
         }

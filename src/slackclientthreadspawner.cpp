@@ -912,7 +912,7 @@ void SlackClientThreadSpawner::onSearchMessagesReceived(const QJsonArray& messag
 
     _searchMessages->searchPageRetrieved(page, messages.count());
     qCDebug(lcSlackClientThreadSpawner) << "search ready" << page << pages;
-    emit searchResultsReady(query, page, pages);
+    emit searchResultsReady(query, page, pages, teamInfo->teamId());
 }
 
 void SlackClientThreadSpawner::openChat(const QString& teamId, const QStringList &userIds, const QString &channelId)
