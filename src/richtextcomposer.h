@@ -6,6 +6,7 @@
 #include <QQuickTextDocument>
 #include <QString>
 #include <QStringList>
+#include <QVariantMap>
 #include <QTextCharFormat>
 #include <QTextDocument>
 
@@ -96,6 +97,9 @@ public:
     Q_INVOKABLE void clearFormatting();
     Q_INVOKABLE void insertTextAtCursor(const QString &text);
     Q_INVOKABLE int replaceNickAtCursor(const QString &nick);
+    Q_INVOKABLE bool completeEmoticon(const QString &typed);
+    Q_INVOKABLE QVariantMap firstGrammarIssue() const;
+    Q_INVOKABLE void applyGrammarIssue(const QVariantMap &issue);
     Q_INVOKABLE bool handleEnterInStructuredBlock();
     Q_INVOKABLE void loadSlackMarkdown(const QString &mrkdwn);
     Q_INVOKABLE void clearDocument();

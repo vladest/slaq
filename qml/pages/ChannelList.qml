@@ -10,16 +10,11 @@ import com.iskrembilen 1.0
 Page {
     id: channelsList
 
-    property bool appActive: Qt.application.state === Qt.ApplicationActive
 
     spacing: 5
     property User selfUser: null
     title: teamRoot.teamName
     property var channelModel: SlackClient.chatsModel(teamRoot.teamId)
-    onAppActiveChanged: {
-        SlackClient.setAppActive(teamRoot.teamId, appActive)
-    }
-
     Connections {
         target: SlackClient
         function onUsersModelChanged(teamId, usersModel) {

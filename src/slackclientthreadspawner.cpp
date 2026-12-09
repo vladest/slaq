@@ -112,16 +112,6 @@ void SlackClientThreadSpawner::testLogin(const QString& teamId)
     QMetaObject::invokeMethod(_slackClient, "testLogin", Qt::QueuedConnection);
 }
 
-void SlackClientThreadSpawner::setAppActive(const QString& teamId, bool active)
-{
-    SlackTeamClient* _slackClient = slackClient(teamId);
-    if (_slackClient == nullptr) {
-        return;
-    }
-    QMetaObject::invokeMethod(_slackClient, "setAppActive", Qt::QueuedConnection,
-                              Q_ARG(bool, active));
-}
-
 void SlackClientThreadSpawner::setActiveWindow(const QString& teamId, const QString &windowId)
 {
     SlackTeamClient* _slackClient = slackClient(teamId);
@@ -947,6 +937,7 @@ SlackTeamClient* SlackClientThreadSpawner::createNewClientInstance(const QString
     SlackTeamClient* _slackClient = new SlackTeamClient(this, teamId, accessToken, sessionCookie);
     QQmlEngine::setObjectOwnership(_slackClient, QQmlEngine::CppOwnership);
 
+    connect(_slackClient, &SlackTeamClient::desktopNotification, this, &SlackClientThreadSpawner::desktopNotification, Qt::QueuedConnection);
     connect(_slackClient, &SlackTeamClient::testConnectionFail, this, &SlackClientThreadSpawner::testConnectionFail, Qt::QueuedConnection);
     connect(_slackClient, &SlackTeamClient::testLoginSuccess, this, &SlackClientThreadSpawner::testLoginSuccess, Qt::QueuedConnection);
     connect(_slackClient, &SlackTeamClient::testLoginFail, this, &SlackClientThreadSpawner::testLoginFail, Qt::QueuedConnection);

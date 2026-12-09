@@ -31,6 +31,8 @@ Drawer {
         return ""
     }
 
+    onOpened: msgInput.messageInput.forceActiveFocus()
+
     onAboutToShow: {
         if (parentMessageIndex !== -1 && parentMessagesModel) {
             parentMessage = parentMessagesModel.messageAt(parentMessageIndex)
@@ -92,6 +94,7 @@ Drawer {
 
         MessageInput {
             id: msgInput
+            enabled: repliesDialog.visible
             Layout.fillWidth: true
             threadTs: repliesDialog.activeThreadTs()
             placeholder: qsTr("Reply in thread...")
@@ -107,14 +110,7 @@ Drawer {
                 }
             }
 
-            nickPopupVisible: channelRoot.nickPopup.visible
-            onShowNickPopup: {
-                channelRoot.nickPopup.visible = true
-            }
 
-            onHideNickPopup: {
-                channelRoot.nickPopup.visible = false
-            }
         }
     }
 }

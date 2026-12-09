@@ -52,7 +52,7 @@ const QMap<QString, QString> SlackTeamClient::kSlackErrors = {
 };
 
 SlackTeamClient::SlackTeamClient(QObject *spawner, const QString &teamId, const QString &accessToken, const QString &sessionCookie, QObject *parent) :
-    QObject(parent), appActive(true), activeWindow("init"), m_networkAccessible(true), m_spawner(spawner)
+    QObject(parent), activeWindow("init"), m_networkAccessible(true), m_spawner(spawner)
 {
     DEBUG_BLOCK;
     QQmlEngine::setObjectOwnership(&m_teamInfo, QQmlEngine::CppOwnership);
@@ -127,14 +127,6 @@ void SlackTeamClient::startConnections()
     m_teamInfo.createModels(this);
 }
 
-void SlackTeamClient::setAppActive(bool active)
-{
-    DEBUG_BLOCK
-
-    appActive = active;
-    clearNotifications();
-}
-
 void SlackTeamClient::setActiveWindow(const QString& windowId)
 {
     DEBUG_BLOCK
@@ -144,27 +136,12 @@ void SlackTeamClient::setActiveWindow(const QString& windowId)
     }
 
     activeWindow = windowId;
-    clearNotifications();
 
     if (!windowId.isEmpty()) {
         m_teamInfo.setLastChannel(windowId);
         config->saveTeamInfo(m_teamInfo);
         emit lastChannelChanged(m_teamInfo.teamId());
     }
-}
-
-void SlackTeamClient::clearNotifications()
-{
-    DEBUG_BLOCK
-
-    //  foreach (QObject* object, Notification::notifications()) {
-    //      Notification* n = qobject_cast<Notification*>(object);
-    //      if (n->hintValue("x-slaq-channel").toString() == activeWindow) {
-    //          n->close();
-    //      }
-
-    //      delete n;
-            //  }
 }
 
 QString SlackTeamClient::getChannelName(const QString &channelId)
@@ -737,11 +714,7 @@ void SlackTeamClient::parseNotification(const QJsonObject& message)
         title = QString(tr("New message"));
     }
 
-    qDebug() << "App state" << appActive << activeWindow;
-
-    if (!appActive || activeWindow != channelId) {
-        sendNotification(channelId, title, content);
-    }
+    emit desktopNotification(m_teamInfo.teamId(), channelId, title, content);
 }
 
 bool SlackTeamClient::isOk(const QNetworkReply *reply)
@@ -2696,31 +2669,4 @@ void SlackTeamClient::handlePostFile()
     }
 
     reply->deleteLater();
-}
-
-void SlackTeamClient::sendNotification(const QString& channelId, const QString& title, const QString& text)
-{
-    DEBUG_BLOCK
-
-    Q_UNUSED(title);
-
-    QString body = text.length() > 100 ? text.left(97) + "..." : text;
-    QString preview = text.length() > 40 ? text.left(37) + "..." : text;
-
-    QVariantList arguments;
-    arguments.append(channelId);
-
-    //    Notification notification;
-    //    notification.setAppName("Slaq");
-    //    notification.setAppIcon("slaq");
-    //    notification.setBody(body);
-    //    notification.setPreviewSummary(title);
-    //    notification.setPreviewBody(preview);
-    //    notification.setCategory("chat");
-    //    notification.setHintValue("x-slaq-channel", channelId);
-    //    notification.setHintValue("x-nemo-feedback", "chat_exists");
-    //    notification.setHintValue("x-nemo-priority", 100);
-    //    notification.setHintValue("x-nemo-display-on", true);
-    //    notification.setRemoteAction(Notification::remoteAction("default", "", "slaq", "/", "slaq", "activate", arguments));
-    //    notification.publish();
 }

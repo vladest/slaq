@@ -93,9 +93,22 @@ ApplicationWindow {
         property int theme: Material.Dark
         property bool loadOnlyLastTeam: true
         property bool unloadViewOnTeamSwitch: false
+        property bool desktopNotificationsEnabled: true
+        property int notificationDelaySeconds: 3
         property bool cacheSlackImages: true
         // 0 = Inline player (QtMultimedia + yt-dlp), 1 = Floating WebView player
         property int youtubePlaybackMode: 0
+    }
+
+    DesktopNotifications {
+        id: notifications
+        enabled: Qt.platform.os === "linux" && settings.desktopNotificationsEnabled
+        delaySeconds: settings.notificationDelaySeconds
+        viewedConversation: {
+            const team = teamsSwipe.currentItem ? teamsSwipe.currentItem.item : null
+            return window.active && window.visible && team && team.currentChannelId
+                    ? [team.teamId, team.currentChannelId] : []
+        }
     }
 
     property alias leaveDialog: leaveDialog
@@ -160,7 +173,11 @@ ApplicationWindow {
 
     Connections {
         target: SlackClient
+        function onDesktopNotification(teamId, channelId, title, body) {
+            notifications.enqueue(teamId, channelId, title, body)
+        }
         function onTeamLeft(teamId) {
+            notifications.forgetTeam(teamId)
             teamsSwipe.indexToLoad = 0
         }
     }

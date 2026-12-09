@@ -14,14 +14,11 @@ Page {
     objectName: "channelPage"
 
     property Chat channel: null
-    property alias nickPopup: nickPopup
 
     property var usersTyping: []
     onChannelChanged: {
         usersTyping = []
-        if (nickPopup.opened) {
-            nickPopup.close()
-        }
+        input.hideNickPopup()
         if (channel != null) {
             title = (channel.type === ChatsModel.Conversation ||
                      channel.type === ChatsModel.MultiUserConversation ||
@@ -38,7 +35,7 @@ Page {
             return
         console.log("channel active", channelRoot.title);
         SlackClient.setActiveWindow(teamRoot.teamId, channelRoot.channel.id);
-        input.forceActiveFocus()
+        if (!replieslist.visible) input.messageInput.forceActiveFocus()
         messagesListView.markLatest()
     }
 
@@ -116,49 +113,7 @@ Page {
 
     RepliesList {
         id: replieslist
-    }
-
-    Popup {
-        id: nickPopup
-        visible: false
-        modal: false
-        width: 200
-        height: messagesListView.height
-        x: input.cursorX
-        y: messagesListView.y
-        focus: false
-        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-
-        background: Rectangle {
-            width: parent.width
-            height: parent.height - nickPopup.padding
-            radius: 10
-            color: palette.base
-
-            border.color: "lightGray"
-        }
-
-        ListView {
-            id: nickSuggestionsView
-            anchors.fill: parent
-            anchors.margins: 5
-            model: input.nickSuggestions
-            clip: true
-            ScrollBar.vertical: ModernScrollBar {}
-
-            delegate: Label {
-                text: modelData
-                font.bold: index === input.currentNickSuggestionIndex
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: {
-                        input.currentNickSuggestionIndex = index
-                        input.insertSuggestion()
-                        nickPopup.close()
-                    }
-                }
-            }
-        }
+        onClosed: if (input.enabled && channelRoot.visible) input.messageInput.forceActiveFocus()
     }
 
     contentItem: ColumnLayout {
@@ -214,7 +169,7 @@ Page {
                 }
             }
 
-            enabled: messagesListView.inputEnabled
+            enabled: messagesListView.inputEnabled && !replieslist.visible
             placeholder: channel != null ? qsTr("Message #%1").arg(channel.name) : qsTr("Message...")
             onSendMessage: function(content, blocksJson, accentColor) {
                 if (updating) {
@@ -225,14 +180,7 @@ Page {
                 }
             }
 
-            nickPopupVisible: nickPopup.visible
-            onShowNickPopup: {
-                nickPopup.visible = true
-            }
 
-            onHideNickPopup: {
-                nickPopup.visible = false
-            }
         }
 
         Label {

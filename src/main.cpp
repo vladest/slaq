@@ -104,6 +104,7 @@ int main(int argc, char *argv[])
     qRegisterMetaType<SlackUser*>("User*");
     qRegisterMetaType<FileShare*>("FileShare*");
 
+    qmlRegisterType<NotificationListener>("com.iskrembilen", 1, 0, "DesktopNotifications");
     qmlRegisterUncreatableType<ChatsModel>("com.iskrembilen", 1, 0, "ChatsModel", "Only instantiated by c++");
     qmlRegisterUncreatableType<UsersModel>("com.iskrembilen", 1, 0, "UsersModel", "Only instantiated by c++");
     qmlRegisterUncreatableType<Attachment>("com.iskrembilen", 1, 0, "Attachment", "Only instantiated by c++");
@@ -173,12 +174,6 @@ int main(int argc, char *argv[])
             }
         });
     }
-
-    //    NotificationListener* listener = new NotificationListener(&engine);
-    //    new DBusAdaptor(listener);
-    //    QDBusConnection connection = QDBusConnection::sessionBus();
-    //    connection.registerService("slaq");
-    //    connection.registerObject("/", listener);
 
     DownloadManager downloadManager;
     FileModel fileModel;

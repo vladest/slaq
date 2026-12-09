@@ -1,5 +1,6 @@
 #include "richtextcomposer.h"
 #include "slacksecurity.h"
+#include "imagescache.h"
 
 #include <QClipboard>
 #include <QDateTime>
@@ -744,6 +745,89 @@ void RichTextComposer::insertTextAtCursor(const QString &text)
     m_applyingFormat = false;
     emit cursorPositionRequested(cursor.position());
     refreshStateFromCursor();
+}
+
+bool RichTextComposer::completeEmoticon(const QString &typed)
+{
+    if (typed.size() != 1 || typed.front().isSpace() || m_inlineCode || m_codeBlock || m_hasLink)
+        return false;
+    QTextCursor cursor = activeCursor();
+    if (cursor.isNull() || cursor.hasSelection() || cursor.atBlockStart())
+        return false;
+
+    const QString line = cursor.block().text();
+    const int end = cursor.positionInBlock();
+    int start = end;
+    while (start > 0 && end - start < 8 && !line.at(start - 1).isSpace())
+        --start;
+    if (start == end || (start > 0 && !line.at(start - 1).isSpace()))
+        return false;
+    const auto emoji = ImagesCache::instance()->getEmojiByText(line.mid(start, end - start) + typed);
+    if (!emoji)
+        return false;
+
+    cursor.setPosition(cursor.block().position() + start, QTextCursor::KeepAnchor);
+    cursor.insertText(emoji->unified());
+    emit cursorPositionRequested(cursor.position());
+    return true;
+}
+
+QVariantMap RichTextComposer::firstGrammarIssue() const
+{
+    const auto *doc = textDocument();
+    if (!doc)
+        return {};
+    // Work within a formatting run so a correction preserves surrounding styles.
+    static const QRegularExpression errors(QStringLiteral(
+        R"(\b(?:(the|a|an|to|of|in|on|and|for|with|you|we|they)\h+\1|(we|they|you)\h+(is|was)|(he|she|it)\h+(are|have)|i\h+(am|have|will))\b)"),
+        QRegularExpression::CaseInsensitiveOption);
+    for (auto block = doc->begin(); block.isValid(); block = block.next()) {
+        if (block.blockFormat().boolProperty(CodeBlockProp))
+            continue;
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            const auto fragment = it.fragment();
+            const auto format = fragment.charFormat();
+            if (format.isAnchor() || format.boolProperty(InlineCodeProp) || format.hasProperty(LinkUrlProp))
+                continue;
+            auto matches = errors.globalMatch(fragment.text());
+            while (matches.hasNext()) {
+                const auto match = matches.next();
+                QString replacement;
+                if (match.hasCaptured(1))
+                    replacement = match.captured(1);
+                else if (match.hasCaptured(2))
+                    replacement = match.captured(2) + (match.captured(3).compare("was", Qt::CaseInsensitive) == 0 ? " were" : " are");
+                else if (match.hasCaptured(4))
+                    replacement = match.captured(4) + (match.captured(5).compare("are", Qt::CaseInsensitive) == 0 ? " is" : " has");
+                else if (match.captured().startsWith(u'i'))
+                    replacement = QStringLiteral("I") + match.captured().mid(1);
+                else
+                    continue;
+                return {{"before", match.captured()}, {"after", replacement},
+                        {"position", fragment.position() + match.capturedStart()}, {"revision", doc->revision()}};
+            }
+        }
+    }
+    return {};
+}
+
+void RichTextComposer::applyGrammarIssue(const QVariantMap &issue)
+{
+    auto *doc = textDocument();
+    if (!doc || issue.isEmpty() || issue.value("revision").toInt() != doc->revision())
+        return;
+    const int start = issue.value("position").toInt();
+    const QString original = issue.value("before").toString();
+    if (start < 0 || original.isEmpty() || start + original.size() >= doc->characterCount())
+        return;
+    QTextCursor position = activeCursor();
+    QTextCursor edit(doc);
+    edit.setPosition(start);
+    edit.setPosition(start + original.size(), QTextCursor::KeepAnchor);
+    if (edit.selectedText() == original) {
+        edit.insertText(issue.value("after").toString());
+        emit cursorPositionRequested(position.position());
+    }
 }
 
 int RichTextComposer::replaceNickAtCursor(const QString &nick)

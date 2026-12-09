@@ -44,6 +44,7 @@ public:
     Q_INVOKABLE bool openExternalUrl(const QString &url) const;
     Q_INVOKABLE QString sanitizeFilename(const QString &name) const;
 signals:
+    void desktopNotification(const QString &teamId, const QString &channelId, const QString &title, const QString &body);
     void threadStarted();
 
     //signals from thread
@@ -103,7 +104,6 @@ public slots:
     void startClient(const QString& teamId);
     void testLogin(const QString& teamId);
 
-    void setAppActive(const QString& teamId, bool active);
     void setActiveWindow(const QString& teamId, const QString &windowId);
 
     QStringList getNickSuggestions(const QString& teamId, const QString &currentText, const int cursorPosition);

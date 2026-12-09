@@ -23,6 +23,11 @@ LazyLoadDialog {
                                imagesCacheCb.initialState != imagesCacheCb.checked ||
                                themeCB.currentIndex !== themeCB.themeIndex
 
+        onAboutToShow: {
+            notificationsCheck.checked = settings.desktopNotificationsEnabled
+            notificationDelay.value = settings.notificationDelaySeconds
+        }
+
         footer: RowLayout {
             id: footerLayout
 
@@ -47,6 +52,8 @@ LazyLoadDialog {
                 onAccepted: {
                     settings.style = styleBox.displayText
                     settings.youtubePlaybackMode = youtubePlaybackBox.currentIndex
+                    settings.desktopNotificationsEnabled = notificationsCheck.checked
+                    settings.notificationDelaySeconds = notificationDelay.value
                     settings.sync()
                     SlackOAuth.clientId = oauthClientIdField.text
                     SlackOAuth.clientSecret = oauthClientSecretField.text
@@ -123,6 +130,21 @@ LazyLoadDialog {
                         themeIndex = settings.theme
                         if (themeIndex !== -1)
                             currentIndex = themeIndex
+                    }
+                }
+            }
+            GroupBox {
+                visible: Qt.platform.os === "linux"
+                title: qsTr("Desktop notifications")
+                ColumnLayout {
+                    CheckBox {
+                        id: notificationsCheck
+                        text: qsTr("Show Slack notifications")
+                    }
+                    RowLayout {
+                        enabled: notificationsCheck.checked
+                        Label { text: qsTr("Delay (seconds)") }
+                        SpinBox { id: notificationDelay; from: 0; to: 60 }
                     }
                 }
             }

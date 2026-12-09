@@ -362,6 +362,12 @@ if(UNIX AND NOT APPLE)
     endif()
 endif()
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_package(Qt6 REQUIRED COMPONENTS DBus)
+    target_link_libraries(slaq PRIVATE Qt6::DBus)
+    target_compile_definitions(slaq PRIVATE SLAQ_DESKTOP_DBUS)
+endif()
+
 find_package(Qt6 COMPONENTS WebEngineWidgets QUIET)
 if(Qt6WebEngineWidgets_FOUND)
     message(STATUS "Slaq: Enabling QtWebEngine embedded login fallback")

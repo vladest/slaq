@@ -1,18 +1,30 @@
 #pragma once
 
 #include <QObject>
-#include <QQmlApplicationEngine>
+#include <QMultiHash>
+#include <QTimer>
 
 class NotificationListener : public QObject
 {
     Q_OBJECT
-public:
-    explicit NotificationListener(QQmlApplicationEngine *engine, QObject *parent = 0);
+    Q_PROPERTY(bool enabled READ enabled WRITE setEnabled)
+    Q_PROPERTY(int delaySeconds MEMBER m_delaySeconds)
+    Q_PROPERTY(QStringList viewedConversation READ viewedConversation WRITE setViewedConversation)
 
-public slots:
-    void activate(const QString &channelId);
+public:
+    explicit NotificationListener(QObject *parent = nullptr) : QObject(parent) {}
+    bool enabled() const { return m_enabled; }
+    void setEnabled(bool enabled);
+    QStringList viewedConversation() const { return m_viewed; }
+    void setViewedConversation(const QStringList &conversation);
+    Q_INVOKABLE void enqueue(const QString &team, const QString &channel,
+                             const QString &title, const QString &body);
+    Q_INVOKABLE void forgetTeam(const QString &team);
 
 private:
-    QQmlApplicationEngine *m_engine;
+    void publish(const QString &title, const QString &body);
+    bool m_enabled = true;
+    int m_delaySeconds = 3;
+    QStringList m_viewed;
+    QMultiHash<QStringList, QTimer *> m_pending;
 };
-

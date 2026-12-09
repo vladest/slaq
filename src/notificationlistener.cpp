@@ -1,21 +1,78 @@
 #include "notificationlistener.h"
 
-#include <QDebug>
-#include <QtQuick/QQuickItem>
+#ifdef SLAQ_DESKTOP_DBUS
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
+#endif
 
-NotificationListener::NotificationListener(QQmlApplicationEngine *engine, QObject *parent) :
-    QObject(parent),
-    m_engine(engine)
+void NotificationListener::setEnabled(bool enabled)
 {
+    m_enabled = enabled;
+    if (!enabled) {
+        qDeleteAll(m_pending);
+        m_pending.clear();
+    }
 }
 
-void NotificationListener::activate(const QString &channelId)
+void NotificationListener::setViewedConversation(const QStringList &conversation)
 {
-    qDebug() << "Activate notification received" << channelId;
+    m_viewed = conversation;
+    qDeleteAll(m_pending.values(conversation));
+    m_pending.remove(conversation);
+}
 
-    if (!m_engine->rootObjects().isEmpty()) {
-        QMetaObject::invokeMethod(m_engine->rootObjects().first(), "activateChannel", Q_ARG(QVariant, QVariant(channelId)));
-    } else {
-        qWarning() << "No root objects";
+void NotificationListener::forgetTeam(const QString &team)
+{
+    for (auto it = m_pending.begin(); it != m_pending.end();) {
+        if (it.key().first() == team) {
+            delete it.value();
+            it = m_pending.erase(it);
+        } else {
+            ++it;
+        }
     }
+}
+
+void NotificationListener::enqueue(const QString &team, const QString &channel,
+                                   const QString &title, const QString &body)
+{
+    const QStringList conversation{team, channel};
+    if (!m_enabled || conversation == m_viewed)
+        return;
+
+    auto *timer = new QTimer(this);
+    timer->setSingleShot(true);
+    timer->setTimerType(Qt::PreciseTimer);
+    m_pending.insert(conversation, timer);
+    connect(timer, &QTimer::timeout, this, [this, timer, conversation, title, body] {
+        m_pending.remove(conversation, timer);
+        timer->deleteLater();
+        publish(title, body);
+    });
+    timer->start(qBound(0, m_delaySeconds, 60) * 1000);
+}
+
+void NotificationListener::publish(const QString &title, const QString &body)
+{
+#ifdef SLAQ_DESKTOP_DBUS
+    const QString service = QStringLiteral("org.freedesktop.Notifications");
+    auto request = QDBusMessage::createMethodCall(service, QStringLiteral("/org/freedesktop/Notifications"),
+                                                  service, QStringLiteral("Notify"));
+    const QVariantMap hints{{QStringLiteral("category"), QStringLiteral("im.received")},
+                            {QStringLiteral("desktop-entry"), QStringLiteral("slaq")}};
+    request << QStringLiteral("Slaq") << uint(0) << QStringLiteral("slaq") << title
+            << body.toHtmlEscaped() << QStringList{} << hints << -1;
+    auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(request), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [watcher] {
+        const QDBusPendingReply<uint> reply = *watcher;
+        if (reply.isError())
+            qWarning() << "Desktop notification failed:" << reply.error().name();
+        watcher->deleteLater();
+    });
+#else
+    Q_UNUSED(title)
+    Q_UNUSED(body)
+#endif
 }

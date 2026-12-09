@@ -32,7 +32,6 @@ public:
                              QObject *parent = nullptr);
     virtual ~SlackTeamClient();
 
-    Q_INVOKABLE void setAppActive(bool active);
     Q_INVOKABLE void setActiveWindow(const QString &windowId);
 
     Q_INVOKABLE QStringList getNickSuggestions(const QString &currentText, const int cursorPosition);
@@ -62,6 +61,7 @@ public:
     Q_INVOKABLE ChatsModel *currentChatsModel();
 
 signals:
+    void desktopNotification(const QString &teamId, const QString &channelId, const QString &title, const QString &body);
     void testConnectionFail(const QString& teamId);
     void testLoginSuccess(QString userId, QString teamId, QString team);
     void testLoginFail(const QString& teamId);
@@ -217,7 +217,6 @@ private slots:
 
     void doPresenceRequest();
 private:
-    bool appActive;
     QString activeWindow;
 
     void applyAuthHeaders(QNetworkRequest &request) const;
@@ -252,8 +251,6 @@ private:
     void parsePresenceChange(const QJsonObject& message, bool force = false);
     void parseNotification(const QJsonObject& message);
 
-    void sendNotification(const QString& channelId, const QString& title, const QString& content);
-    void clearNotifications();
 
     QString historyMethod(const ChatsModel::ChatType type);
     QString markMethod(ChatsModel::ChatType type);

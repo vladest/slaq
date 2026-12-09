@@ -14,6 +14,7 @@ Popup {
     clip: true
 
     property string state: ""
+    property Item inputOwner: null
     property string callerTeam: ""
     property int selectedCategory: EmojiInfo.EmojiCategorySmileys
     property string selectedCategoryName: qsTr("Smileys")

@@ -16,7 +16,7 @@ ColumnLayout {
     property alias messageInput: messageInput
     property int cursorX: mapFromItem(messageInput, messageInput.cursorRectangle.x, messageInput.cursorRectangle.y).x
 
-    property bool nickPopupVisible: false
+    readonly property bool nickPopupVisible: nickPopup.visible
     property var nickSuggestions: []
     property int currentNickSuggestionIndex: 0
     property bool updating: false
@@ -29,8 +29,9 @@ ColumnLayout {
     readonly property bool hasContent: !composer.isEmpty || pendingAttachments.count > 0
 
     signal sendMessage(string content, string blocksJson, string accentColor)
-    signal showNickPopup()
-    signal hideNickPopup()
+    function showNickPopup() { if (enabled) nickPopup.open() }
+    function hideNickPopup() { if (nickPopup) nickPopup.close() }
+    onEnabledChanged: if (!enabled) hideNickPopup()
     signal upPressed()
 
     Layout.fillWidth: true
@@ -143,6 +144,49 @@ ColumnLayout {
         }
     }
 
+    Popup {
+        id: nickPopup
+        visible: false
+        modal: false
+        width: 200
+        height: Math.min(180, nickSuggestionsView.contentHeight + 2 * padding)
+        x: Math.max(0, Math.min(messageInputColumn.width - width, messageInputColumn.cursorX))
+        y: -height
+        focus: false
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+        background: Rectangle {
+            width: parent.width
+            height: parent.height - nickPopup.padding
+            radius: 10
+            color: palette.base
+
+            border.color: "lightGray"
+        }
+
+        ListView {
+            id: nickSuggestionsView
+            anchors.fill: parent
+            anchors.margins: 5
+            model: messageInputColumn.nickSuggestions
+            clip: true
+            ScrollBar.vertical: ModernScrollBar {}
+
+            delegate: Label {
+                text: modelData
+                font.bold: index === messageInputColumn.currentNickSuggestionIndex
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: {
+                        messageInputColumn.currentNickSuggestionIndex = index
+                        messageInputColumn.insertSuggestion()
+                        nickPopup.close()
+                    }
+                }
+            }
+        }
+    }
+
     // Popups anchored to composer
     TextStylePopup {
         id: textStylePopup
@@ -202,6 +246,30 @@ ColumnLayout {
             for (var i = 0; i < selectedFiles.length; ++i) {
                 addAttachmentPath(selectedFiles[i])
             }
+            messageInput.forceActiveFocus()
+        }
+    }
+
+    property var grammarIssue: ({})
+    Timer {
+        id: grammarTimer
+        interval: 450
+        onTriggered: messageInputColumn.grammarIssue = composer.firstGrammarIssue()
+    }
+    Connections {
+        target: composer
+        function onContentChanged() {
+            messageInputColumn.grammarIssue = ({})
+            grammarTimer.restart()
+        }
+    }
+    ToolButton {
+        Layout.maximumWidth: messageInputColumn.width
+        visible: !!messageInputColumn.grammarIssue.before
+        text: visible ? qsTr("Grammar: %1 → %2").arg(messageInputColumn.grammarIssue.before)
+                                                .arg(messageInputColumn.grammarIssue.after) : ""
+        onClicked: {
+            composer.applyGrammarIssue(messageInputColumn.grammarIssue)
             messageInput.forceActiveFocus()
         }
     }
@@ -741,7 +809,7 @@ ColumnLayout {
                     Connections {
                         target: emojiSelector
                         function onEmojiSelected(emoji) {
-                            if (emojiSelector.state === "input" && emojiSelector.callerTeam === teamId && emoji !== "") {
+                            if (messageInputColumn.enabled && emojiSelector.inputOwner === messageInputColumn && emojiSelector.state === "input" && emojiSelector.callerTeam === teamId && emoji !== "") {
                                 composer.insertTextAtCursor(emoji)
                                 messageInput.forceActiveFocus()
                             }
@@ -757,6 +825,11 @@ ColumnLayout {
                     }
 
                     Keys.onPressed: function(event) {
+                        if (!(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
+                                && !inputMethodComposing && composer.completeEmoticon(event.text)) {
+                            event.accepted = true
+                            return
+                        }
                         if (event.modifiers & Qt.ControlModifier) {
                             if (event.key === Qt.Key_B) {
                                 composer.toggleBold()
@@ -884,9 +957,11 @@ ColumnLayout {
                         if (nickPopupVisible) {
                             currentNickSuggestionIndex = Math.max(currentNickSuggestionIndex - 1, 0)
                             event.accepted = true
-                        } else if (composer.isEmpty) {
+                        } else if (messageInput.length === 0 && event.modifiers === Qt.NoModifier) {
                             upPressed()
                             event.accepted = true
+                        } else {
+                            event.accepted = false
                         }
                     }
 
@@ -894,6 +969,8 @@ ColumnLayout {
                         if (nickPopupVisible) {
                             currentNickSuggestionIndex = Math.min(currentNickSuggestionIndex + 1, nickSuggestions.length - 1)
                             event.accepted = true
+                        } else {
+                            event.accepted = false
                         }
                     }
 
@@ -1100,6 +1177,7 @@ ColumnLayout {
                         var pt = mapToItem(teamsSwipe, 0, 0)
                         emojiSelector.x = pt.x
                         emojiSelector.y = pt.y - emojiSelector.height
+                        emojiSelector.inputOwner = messageInputColumn
                         emojiSelector.state = "input"
                         emojiSelector.callerTeam = teamId
                         emojiSelector.open()
