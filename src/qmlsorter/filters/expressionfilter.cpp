@@ -1,6 +1,9 @@
+#include <QLoggingCategory>
 #include "expressionfilter.h"
 #include "qqmlsortfilterproxymodel.h"
 #include <QtQml>
+
+Q_STATIC_LOGGING_CATEGORY(lcExpressionFilter, "slaq.ExpressionFilter")
 
 namespace qqsfpm {
 
@@ -72,13 +75,13 @@ bool ExpressionFilter::filterRow(const QModelIndex& sourceIndex, const QQmlSortF
         QVariant variantResult = expression.evaluate();
 
         if (expression.hasError()) {
-            qWarning() << expression.error();
+            qCWarning(lcExpressionFilter) << expression.error();
             return true;
         }
         if (variantResult.canConvert<bool>()) {
             return variantResult.toBool();
         } else {
-            qWarning("%s:%i:%i : Can't convert result to bool",
+            qCWarning(lcExpressionFilter, "%s:%i:%i : Can't convert result to bool",
                      expression.sourceFile().toUtf8().data(),
                      expression.lineNumber(),
                      expression.columnNumber());

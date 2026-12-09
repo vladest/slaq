@@ -66,59 +66,41 @@ Page {
         }
     }
 
-    header: RowLayout {
-        spacing: Theme.paddingMedium
-        ImageButton {
-            id: button
-            bgSizeW: Theme.headerSize + Theme.paddingMedium
-            bgSizeH: Theme.headerSize + Theme.paddingMedium
-            source: selfUser != null && selfUser.avatarUrl.toString().length > 0 ? "image://emoji/slack/" + selfUser.avatarUrl : ""
-            onClicked: {
-                userMenu.open()
-            }
-        }
-
-        ColumnLayout {
-            height: Theme.headerSize
-            Layout.fillWidth: true
-            RowLayout {
-                spacing: Theme.paddingTiny
-                Label {
-                    Layout.fillWidth: true
-                    text: channelsList.title
-                    font.bold: true
-                    height: Theme.headerSize
+    header: Item {
+        implicitHeight: 50
+        RowLayout {
+            anchors.fill: parent
+            anchors.margins: 8
+            spacing: 8
+            ToolButton {
+                padding: 0
+                Layout.preferredWidth: 32
+                Layout.preferredHeight: 32
+                Accessible.name: qsTr("User menu")
+                contentItem: RoundedAvatar {
+                    name: selfUser ? selfUser.fullName || selfUser.username : ""
+                    source: selfUser && selfUser.avatarUrl.toString() ? "image://emoji/slack/" + selfUser.avatarUrl : ""
                 }
-
-                EmojiRoundButton {
-                    text: "📂"
-                    padding: 0
-                    Layout.preferredWidth: 36
-                    Layout.preferredHeight: 36
-                    iconPixelSize: 20
-                    radius: 18
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 400
-                    ToolTip.text: qsTr("Shared files")
-                    onClicked: {
-                        filesSharesList.open()
-                    }
-                }
+                onClicked: userMenu.open()
             }
-
-            RowLayout {
+            ColumnLayout {
                 Layout.fillWidth: true
-                Label {
-                    text: selfUser != null ? selfUser.username: ""
-                    font.bold: true
-                    height: Theme.headerSize
+                spacing: 2
+                Label { Layout.fillWidth: true; text: channelsList.title; elide: Text.ElideRight; font.pixelSize: 14; font.bold: true }
+                RowLayout {
+                    spacing: 4
+                    Label { text: selfUser ? selfUser.username : ""; font.pixelSize: 12; color: Theme.muted(palette) }
+                    UserStatusEmoji { Layout.preferredWidth: 14; Layout.preferredHeight: 14; user: selfUser }
                 }
-                UserStatusEmoji {
-                    id: statusImage
-                    user: selfUser
-                    width: Theme.headerSize/2
-                    height: Theme.headerSize/2
-                }
+            }
+            ToolButton {
+                Layout.preferredWidth: 28
+                Layout.preferredHeight: 28
+                Accessible.name: qsTr("Shared files")
+                ToolTip.visible: hovered
+                ToolTip.text: Accessible.name
+                contentItem: Item { SidebarIcon { anchors.centerIn: parent; symbol: "folder"; stroke: Theme.muted(window.palette) } }
+                onClicked: filesSharesList.open()
             }
         }
     }
@@ -139,16 +121,41 @@ Page {
     TextField {
         id: conversationFilter
         anchors.top: parent.top
-        width: parent.width
+        x: 8
+        width: parent.width - 16
+        height: 32
+        leftPadding: 32
+        rightPadding: 10
+        verticalAlignment: TextInput.AlignVCenter
+        topPadding: 0
+        bottomPadding: 0
+        background: Rectangle {
+            radius: 6
+            color: "transparent"
+            border.color: conversationFilter.activeFocus ? window.palette.highlight : Theme.divider(window.palette)
+            SidebarIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; width: 14; height: 14; symbol: "search"; stroke: Theme.muted(window.palette) }
+        }
         placeholderText: qsTr("Find a conversation…")
         Accessible.name: placeholderText
         Keys.onEscapePressed: clear()
     }
 
+    HuddlesSection {
+        id: huddlesSection
+        anchors.top: conversationFilter.bottom
+        x: 8
+        width: parent.width - 16
+        teamId: teamRoot.teamId
+        chats: channelsList.channelModel
+    }
+
     ChannelListView {
         model: openChannelsProxy
-        anchors.top: conversationFilter.bottom
+        anchors.top: huddlesSection.bottom
         anchors.bottom: parent.bottom
-        width: parent.width
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.leftMargin: 8
+        anchors.rightMargin: 8
     }
 }

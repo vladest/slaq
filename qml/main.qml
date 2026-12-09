@@ -1,3 +1,4 @@
+import QtCore
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -5,7 +6,6 @@ import QtQuick.Window
 import QtQuick.Controls.Material
 import QtQuick.Controls.Universal
 
-import QtCore
 import Qt.labs.platform as Platform
 import com.iskrembilen 1.0
 import "."
@@ -15,6 +15,13 @@ import "components"
 
 ApplicationWindow {
     id: window
+    // Keep palette-based custom delegates in step with the selected controls theme.
+    palette.window: Material.theme === Material.Dark ? "#1e1f22" : "#ffffff"
+    readonly property color foregroundColor: Material.theme === Material.Dark ? "#ffffff" : "#202124"
+    palette.windowText: foregroundColor
+    palette.text: foregroundColor
+    palette.buttonText: foregroundColor
+    palette.base: Material.theme === Material.Dark ? "#232529" : "#ffffff"
     property bool appSuspended: Qt.application.state === Qt.ApplicationSuspended
     visible: !appSuspended
     width: Screen.desktopAvailableWidth
@@ -46,8 +53,8 @@ ApplicationWindow {
     function recalcUnread() {
         var total = 0
         var totalIm = 0
-        for (var i = 0; i < tabBar.contentChildren.length; i++) {
-            var tabItem = tabBar.contentChildren[i]
+        for (let i = 0; i < tabBar.contentChildren.length; i++) {
+            const tabItem = tabBar.contentChildren[i]
             total += tabItem.unreadChannelMessages
             totalIm += tabItem.unreadIMMessages
         }
@@ -332,14 +339,17 @@ ApplicationWindow {
             }
             ToolSeparator {}
 
+            Item { Layout.fillWidth: true; Layout.preferredWidth: 0 }
             Rectangle {
                 id: searchBox
                 Layout.fillWidth: true
-                Layout.preferredHeight: 34
+                Layout.preferredHeight: 30
+                Layout.preferredWidth: 520
+                Layout.maximumWidth: 520
                 Layout.alignment: Qt.AlignVCenter
                 Layout.leftMargin: 4
                 Layout.rightMargin: 4
-                radius: 8
+                radius: 6
                 color: searchInput.activeFocus
                        ? Qt.rgba(window.palette.windowText.r, window.palette.windowText.g, window.palette.windowText.b, 0.12)
                        : Qt.rgba(window.palette.windowText.r, window.palette.windowText.g, window.palette.windowText.b, 0.08)
@@ -357,15 +367,15 @@ ApplicationWindow {
                     anchors.rightMargin: 6
                     spacing: 6
 
-                    EmojiToolButton {
+                    ToolButton {
                         id: doSearchButton
                         padding: 0
-                        iconPixelSize: 16
                         Layout.preferredWidth: 24
                         Layout.preferredHeight: 24
-                        Layout.alignment: Qt.AlignVCenter
-                        text: "🔍"
-                        opacity: searchInput.activeFocus ? 1.0 : 0.75
+                        Accessible.name: qsTr("Search messages")
+                        contentItem: Item {
+                            SidebarIcon { anchors.centerIn: parent; symbol: "search"; stroke: Theme.muted(window.palette) }
+                        }
                         onClicked: {
                             if (teamsSwipe.currentItem && teamsSwipe.currentItem.item && searchInput.text.trim().length > 0) {
                                 SlackClient.searchMessages(teamsSwipe.currentItem.item.teamId, searchInput.text)
@@ -411,7 +421,7 @@ ApplicationWindow {
                 }
             }
 
-            ToolSeparator {}
+            Item { Layout.fillWidth: true; Layout.preferredWidth: 0 }
 
             ToolButton {
                 id: burgerMenuButton

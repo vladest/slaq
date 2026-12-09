@@ -1,3 +1,4 @@
+#include <QLoggingCategory>
 #include "slackoauthmanager.h"
 #include "slacksecurity.h"
 #include "embeddedlogin/slackembeddedlogin.h"
@@ -21,6 +22,8 @@
 
 #include <QtNetworkAuth/QOAuthHttpServerReplyHandler>
 #include <QtNetworkAuth/QOAuthUriSchemeReplyHandler>
+
+Q_STATIC_LOGGING_CATEGORY(lcSlackOAuthManager, "slaq.SlackOAuthManager")
 
 namespace {
 
@@ -311,7 +314,7 @@ QUrl SlackOAuthManager::buildAuthorizationUrl(const QString &workspaceInput, QSt
     static const QRegularExpression validSlackHostRe(
         QStringLiteral("^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)*slack\\.com$"));
     if (!validSlackHostRe.match(trimmed).hasMatch()) {
-        qWarning() << "Rejected non-Slack workspace host:" << trimmed;
+        qCWarning(lcSlackOAuthManager) << "Rejected non-Slack workspace host:" << trimmed;
         trimmed = QLatin1String(kSlackDefaultAuthHost);
     }
 
@@ -638,7 +641,7 @@ void SlackOAuthManager::openWorkspaceInBrowser(const QString &workspaceDomain)
                          ? QUrl(m_resolvedWorkspaceUrl)
                          : buildWorkspaceUrl(workspaceDomain);
 
-    qDebug() << "Opening Slack workspace domain login in browser:" << url;
+    qCDebug(lcSlackOAuthManager) << "Opening Slack workspace domain login in browser:" << url;
     if (QDesktopServices::openUrl(url)) {
         setStatusMessage(tr("Opened %1 in your browser. Complete domain/SSO sign-in, then paste your session token and d cookie below.")
                              .arg(url.toString()));
@@ -742,7 +745,7 @@ void SlackOAuthManager::signInWithSessionToken(const QString &token,
             return;
         }
 
-        qDebug() << "Slack session verified via auth.test! team:" << teamId << teamName << "user:" << userId << userName;
+        qCDebug(lcSlackOAuthManager) << "Slack session verified via auth.test! team:" << teamId << teamName << "user:" << userId << userName;
         setStatusMessage(tr("Signed in to %1 as %2.").arg(teamName.isEmpty() ? teamId : teamName, userName));
         emit authenticated(userId, teamId, teamName, cleanToken, cleanCookie, QString(), QDateTime());
     });
@@ -858,7 +861,7 @@ void SlackOAuthManager::startSignIn(const QString &workspaceDomain)
         }
         m_uriReplyHandler = new SlackOAuthUriSchemeReplyHandler(redirectUrl, m_oauth);
         if (!m_uriReplyHandler->listen()) {
-            qWarning() << "QOAuthUriSchemeReplyHandler::listen() returned false for" << redirectUrl
+            qCWarning(lcSlackOAuthManager) << "QOAuthUriSchemeReplyHandler::listen() returned false for" << redirectUrl
                        << "(manual redirect URL paste or OS desktop handler forwarding remains available)";
         }
         m_oauth->setReplyHandler(m_uriReplyHandler);
@@ -885,7 +888,7 @@ void SlackOAuthManager::startSignIn(const QString &workspaceDomain)
             bindAddress = parsedHost;
         } else if (!m_loopbackHost.trimmed().isEmpty()
                    && m_loopbackHost.trimmed().compare(QStringLiteral("localhost"), Qt::CaseInsensitive) != 0) {
-            qWarning() << "Refusing non-loopback OAuth bind host:" << m_loopbackHost << "- using 127.0.0.1";
+            qCWarning(lcSlackOAuthManager) << "Refusing non-loopback OAuth bind host:" << m_loopbackHost << "- using 127.0.0.1";
         }
 
         bool started = false;
@@ -959,7 +962,7 @@ void SlackOAuthManager::startSignIn(const QString &workspaceDomain)
             this, [this](const QUrl &url) {
         m_authorizationUrl = url;
         emit authorizationUrlChanged();
-        qDebug() << "Opening Slack OAuth2 URL in browser:" << url.toString(QUrl::RemoveQuery)
+        qCDebug(lcSlackOAuthManager) << "Opening Slack OAuth2 URL in browser:" << url.toString(QUrl::RemoveQuery)
                  << "redirect_uri=" << computedRedirectUri();
         setStatusMessage(tr("Waiting for sign-in in your browser (%1)...").arg(url.host()));
         if (!QDesktopServices::openUrl(url)) {
@@ -1023,7 +1026,7 @@ bool SlackOAuthManager::handleRedirectUrl(const QUrl &url)
                                || (url.host().compare(QLatin1String("localhost"), Qt::CaseInsensitive) == 0 && expected.host() == QLatin1String("127.0.0.1"));
         const bool pathMatch = normalizedCallbackPath(url.path()) == normalizedCallbackPath(expected.path());
         if (!schemeMatch || !hostMatch || !pathMatch) {
-            qWarning() << "Rejected OAuth redirect URL with mismatched endpoint:" << url.toString(QUrl::RemoveQuery);
+            qCWarning(lcSlackOAuthManager) << "Rejected OAuth redirect URL with mismatched endpoint:" << url.toString(QUrl::RemoveQuery);
             return false;
         }
         const QUrlQuery query(url);
@@ -1071,7 +1074,7 @@ void SlackOAuthManager::onGranted()
     const QString teamName = teamMap.value(QStringLiteral("name")).toString();
     const QString userId = userMap.value(QStringLiteral("id")).toString();
 
-    qDebug() << "Slack OAuth2 granted! team:" << teamId << teamName << "user:" << userId
+    qCDebug(lcSlackOAuthManager) << "Slack OAuth2 granted! team:" << teamId << teamName << "user:" << userId
              << "hasToken:" << !accessToken.isEmpty() << "hasRefresh:" << !refreshToken.isEmpty();
 
     cleanupFlow();
@@ -1093,7 +1096,7 @@ void SlackOAuthManager::onServerReportedError(const QString &error,
                                               const QUrl &uri)
 {
     Q_UNUSED(uri)
-    qWarning() << "Slack OAuth2 server error:" << error << errorDescription;
+    qCWarning(lcSlackOAuthManager) << "Slack OAuth2 server error:" << error << errorDescription;
     cleanupFlow();
 
     const QString msg = errorDescription.isEmpty()
@@ -1132,7 +1135,7 @@ void SlackOAuthManager::onRequestFailed(QAbstractOAuth::Error error)
         break;
     }
 
-    qWarning() << "Slack OAuth2 requestFailed:" << static_cast<int>(error) << detail;
+    qCWarning(lcSlackOAuthManager) << "Slack OAuth2 requestFailed:" << static_cast<int>(error) << detail;
     cleanupFlow();
     setStatusMessage(detail);
     emit authenticationFailed(tr("Slack sign-in failed"), detail);

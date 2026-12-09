@@ -1,3 +1,4 @@
+#include <QLoggingCategory>
 #include "messageformatter.h"
 
 #include <QRegularExpression>
@@ -13,6 +14,8 @@
 
 #include "UsersModel.h"
 #include "ChatsModel.h"
+
+Q_STATIC_LOGGING_CATEGORY(lcMessageFormatter, "slaq.MessageFormatter")
 
 QRegularExpression MessageFormatter::
 m_emojiPattern(QRegularExpression(QStringLiteral(":([\\w\\+\\-]+):?:([skin-tone\\w\\+\\-]+)?:?[\\?\\.!]?")));
@@ -48,7 +51,7 @@ MessageFormatter::MessageFormatter() :
 void MessageFormatter::replaceUserInfo(SlackUser* user, QString &message)
 {
     if (user == nullptr) {
-        qWarning() << "no user for message";
+        qCWarning(lcMessageFormatter) << "no user for message";
         return;
     }
     const QRegularExpression userIdPattern(QStringLiteral("<@") + QRegularExpression::escape(user->userId()) + QStringLiteral("(\\|[^>]+)?>"));
@@ -60,7 +63,7 @@ void MessageFormatter::replaceUserInfo(SlackUser* user, QString &message)
 void MessageFormatter::replaceChannelInfo(ChatsModel *chatModel, QString &message)
 {
     if (chatModel == nullptr) {
-        qWarning() << "no chat found for message" << message;
+        qCWarning(lcMessageFormatter) << "no chat found for message" << message;
         return;
     }
     Chat* chat = nullptr;
@@ -73,7 +76,7 @@ void MessageFormatter::replaceChannelInfo(ChatsModel *chatModel, QString &messag
             if (chat != nullptr) {
                 doReplaceChannelInfo(chat, message);
             } else {
-                qWarning() << "channel not found" << id;
+                qCWarning(lcMessageFormatter) << "channel not found" << id;
             }
         }
     }
@@ -214,7 +217,7 @@ void MessageFormatter::replaceEmoji(QString &message)
 
     QRegularExpressionMatchIterator i = m_emojiPattern.globalMatch(message);
     if (!i.isValid()) {
-        qWarning() << "error parsing emoji pattern:" << m_emojiPattern.errorString();
+        qCWarning(lcMessageFormatter) << "error parsing emoji pattern:" << m_emojiPattern.errorString();
         return;
     }
     QString output;

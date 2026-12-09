@@ -1,3 +1,4 @@
+#include <QLoggingCategory>
 #include <QApplication>
 #include <QQmlContext>
 #include <QQmlApplicationEngine>
@@ -32,11 +33,13 @@
 #include "qtsystemexceptionhandler.h"
 #include "youtubevideourlparser.h"
 
+Q_STATIC_LOGGING_CATEGORY(lcMain, "slaq.Main")
+
 int main(int argc, char *argv[])
 {
     QtSystemExceptionHandler exceptionHandler("");
-    qSetMessagePattern("[%{time h:mm:ss.zzz} %{if-debug}D%{endif}%{if-info}I%{endif}%{if-warning}W%{endif}%{if-critical}C%{endif}%{if-fatal}F%{endif}] %{file}:%{line} - %{message}");
-    qputenv("QT_QUICK_CONTROLS_MATERIAL_VARIANT", "Dense");
+    qSetMessagePattern("%{time h:mm:ss.zzz} [%{if-debug}D%{endif}%{if-info}I%{endif}%{if-warning}W%{endif}%{if-critical}C%{endif}%{if-fatal}F%{endif}] %{if-category}%{category}%{endif} %{if-file}%{file}:%{if-line}%{line} %{message}");
+    //qputenv("QT_QUICK_CONTROLS_MATERIAL_VARIANT", "Dense");
 //    qputenv("GST_DEBUG_NO_COLOR", "1");
 //    qputenv("GST_DEBUG", "4");
 //    qputenv("GST_DEBUG_FILE", "gst_debug.log");
@@ -44,7 +47,7 @@ int main(int argc, char *argv[])
     QApplication app(argc, argv);
     QApplication::setWheelScrollLines(6);
 
-    app.setOrganizationName(QStringLiteral("Martin Sandsmark"));
+    app.setOrganizationName(QStringLiteral("Slaq"));
     app.setApplicationName(QStringLiteral("Slaq"));
     app.setApplicationVersion(QString(SLAQ_VERSION));
 
@@ -79,7 +82,7 @@ int main(int argc, char *argv[])
 
     int emojiFontId = QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/NotoColorEmoji.ttf"));
     const QStringList emojiFamilies = QFontDatabase::applicationFontFamilies(emojiFontId);
-    qDebug() << "emoji fonts:" << emojiFamilies;
+    qCDebug(lcMain) << "emoji fonts:" << emojiFamilies;
     if (!emojiFamilies.isEmpty()) {
         ImagesCache::instance()->setEmojiFontFamily(emojiFamilies.constFirst());
     }
@@ -87,7 +90,7 @@ int main(int argc, char *argv[])
     auto engine = std::make_unique<QQmlApplicationEngine>();
     engine->setNetworkAccessManagerFactory(new NetworkAccessManagerFactory());
 
-    qDebug() << "GUI thread" << QThread::currentThread();
+    qCDebug(lcMain) << "GUI thread" << QThread::currentThread();
     qRegisterMetaType<SlackTeamClient*>("SlackClient*");
     qRegisterMetaType<EmojiInfo*>("EmojiInfo*");
     qRegisterMetaType<TeamInfo*>("TeamInfo*");
@@ -183,7 +186,7 @@ int main(int argc, char *argv[])
     engine->rootContext()->setContextProperty(QStringLiteral("youtubeParser"), &youtubeParser);
     engine->load(QUrl(QStringLiteral("qrc:/qml/main.qml")));
     if (engine->rootObjects().isEmpty()) {
-        qWarning() << "No root objects?";
+        qCWarning(lcMain) << "No root objects?";
         //        return 1;
     }
 

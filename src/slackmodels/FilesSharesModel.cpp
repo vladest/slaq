@@ -1,6 +1,9 @@
+#include <QLoggingCategory>
 #include "FilesSharesModel.h"
 #include "UsersModel.h"
 #include "MessagesModel.h"
+
+Q_STATIC_LOGGING_CATEGORY(lcFilesSharesModel, "slaq.FilesSharesModel")
 
 FilesSharesModel::FilesSharesModel(QObject *parent,
                                          const QString &teamId) :
@@ -17,7 +20,7 @@ FilesSharesModel::~FilesSharesModel()
 
 void FilesSharesModel::addFileShares(const QList<FileShare *> &fshares, int total, int page, int pages)
 {
-    qDebug() << "Adding" << fshares.count() << "file shares";
+    qCDebug(lcFilesSharesModel) << "Adding" << fshares.count() << "file shares";
     if (m_total != total) {
         m_total = total;
     }
@@ -105,7 +108,7 @@ int FilesSharesModel::rowCount(const QModelIndex &parent) const
 bool FilesSharesModel::canFetchMore(const QModelIndex &parent) const
 {
     Q_UNUSED(parent)
-    qDebug() << "called can fetch more" << m_fetched << m_total;
+    qCDebug(lcFilesSharesModel) << "called can fetch more" << m_fetched << m_total;
     return m_fetched < m_total;
 }
 
@@ -128,7 +131,7 @@ QVariant FilesSharesModel::data(const QModelIndex &index, int role) const
     case FileShareObject:
         return QVariant::fromValue(m_fileShares.at(row));
     default:
-        qWarning() << "Invalid role" << role;
+        qCWarning(lcFilesSharesModel) << "Invalid role" << role;
         return QVariant();
     }
 }

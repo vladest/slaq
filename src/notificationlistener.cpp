@@ -1,3 +1,4 @@
+#include <QLoggingCategory>
 #include "notificationlistener.h"
 
 #ifdef SLAQ_DESKTOP_DBUS
@@ -6,6 +7,8 @@
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #endif
+
+Q_STATIC_LOGGING_CATEGORY(lcNotificationListener, "slaq.NotificationListener")
 
 void NotificationListener::setEnabled(bool enabled)
 {
@@ -68,7 +71,7 @@ void NotificationListener::publish(const QString &title, const QString &body)
     connect(watcher, &QDBusPendingCallWatcher::finished, this, [watcher] {
         const QDBusPendingReply<uint> reply = *watcher;
         if (reply.isError())
-            qWarning() << "Desktop notification failed:" << reply.error().name();
+            qCWarning(lcNotificationListener) << "Desktop notification failed:" << reply.error().name();
         watcher->deleteLater();
     });
 #else

@@ -24,6 +24,7 @@ MouseArea {
     // counts as same if previous user is same and last message was within 3 minutes
     readonly property bool sameuser: !showUnreadDivider && model.SameUser && model.TimeDiff < 180000
 
+    readonly property int textIndent: 48
     property var messageInput
 
     function editMessage() {
@@ -55,12 +56,13 @@ MouseArea {
     Column {
         id: column
         height: implicitHeight
-        width: parent.width - Theme.paddingLarge * (Screen.devicePixelRatio > 90 ? 4 : 2) - 20
+        x: 12
+        width: Math.max(1, parent.width - 24)
 
         RowLayout {
             id: unreadSeparator
             visible: itemDelegate.showUnreadDivider
-            width: itemDelegate.width
+            width: parent.width
             height: visible ? implicitHeight : 0
             spacing: Theme.paddingSmall
 
@@ -85,14 +87,16 @@ MouseArea {
         Row {
             width: parent.width
             height: implicitHeight
-            spacing: Theme.paddingMedium
-            leftPadding: sameuser && !(isReplies && model.ThreadIsParentMessage) ? Theme.avatarSize + Theme.paddingMedium : 0
+            spacing: 12
+            topPadding: sameuser ? 0 : 10
+            leftPadding: sameuser && !(isReplies && model.ThreadIsParentMessage) ? itemDelegate.textIndent : 0
 
-            Image {
+            RoundedAvatar {
                 id: avatarImage
+                name: model.User ? model.User.fullName || model.User.username : ""
                 visible: !sameuser || (isReplies && model.ThreadIsParentMessage)
-                height: visible ? Theme.avatarSize : 0
-                sourceSize: visible ? Qt.size(Theme.avatarSize, Theme.avatarSize) : Qt.size(0, 0)
+                height: 36
+                width: 36
                 source: visible && model.User !== null && model.User.avatarUrl.toString().length > 0
                         ? "image://emoji/slack/" + model.User.avatarUrl
                         : ""
@@ -101,62 +105,46 @@ MouseArea {
             Column {
                 id: columnText
                 height: implicitHeight
-                width: parent.width
-                spacing: 1
+                width: Math.max(1, parent.width - itemDelegate.textIndent)
+                spacing: 2
 
-                Control {
-                    topPadding: Theme.paddingLarge
-                    width: parent.width - avatarImage.width - parent.spacing
-                    height: contentLabel.text.length == 0 ? topPadding : contentLabel.implicitHeight + topPadding
+                Item {
+                    width: parent.width
+                    implicitHeight: headerRow.visible ? Math.max(20, headerRow.implicitHeight) : 0
+                    height: implicitHeight
                     RowLayout {
-                        spacing: Theme.paddingMedium/2
+                        id: headerRow
+                        width: parent.width
+                        spacing: 8
                         visible: !sameuser || itemDelegate.containsMouse
-                        height: visible ? Theme.paddingLarge : 0
-                        anchors.top: parent.top
-                        anchors.topMargin: 2
-
                         Label {
                             id: nameLabel
                             visible: !sameuser
-                            text: User != null ? User.fullName.length > 0 ? User.fullName : (User.username !== "" ? User.username : "Private") : "Undefined"
-                            font.pixelSize: Theme.fontSizeMedium
+                            Layout.maximumWidth: Math.max(48, headerRow.width - 85)
+                            elide: Text.ElideRight
+                            text: model.User ? model.User.fullName || model.User.username : qsTr("Unknown user")
+                            font.pixelSize: 15
                             font.bold: true
-                            font.italic: false
+                            color: Theme.primary(palette)
+                            ToolTip.visible: nameHover.hovered && !!model.User
+                            ToolTip.text: model.User ? "@" + model.User.username : ""
+                            HoverHandler { id: nameHover; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: if (model.User) messageInput.insertMention(model.User.username) }
                         }
-
                         Label {
-                            id: nickLabel
-                            visible: !sameuser
-                            text: "(@" + (User != null ? (User.username !== "" ? User.username : "Private") : "Undefined" ) + ")"
-                            font.pixelSize: Theme.fontSizeMedium
-                            font.italic: false
-                            MouseArea {
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    if (User != null) {
-                                        messageInput.insertMention(User.username)
-                                    }
-                                }
-                            }
+                            text: Qt.formatTime(model.Time, "HH:mm")
+                            font.pixelSize: 12
+                            color: Theme.secondary(palette)
+                            ToolTip.visible: timeHover.hovered
+                            ToolTip.text: Qt.formatDateTime(model.Time, "yyyy-MM-dd HH:mm:ss")
+                            HoverHandler { id: timeHover }
                         }
-
                         UserStatusEmoji {
-                            width: 16
-                            height: 16
-                            user: User
-                            visible: User != null && User.statusEmoji.length > 0 && !sameuser
+                            Layout.preferredWidth: 16
+                            Layout.preferredHeight: 16
+                            user: model.User
+                            visible: !!model.User && model.User.statusEmoji.length > 0 && !sameuser
                         }
-
-                        Label {
-                            text: Qt.formatDateTime(model.Time, "yyyy/MM/dd H:mm:ss")
-                            font.italic: false
-                            font.pixelSize: Theme.fontSizeMedium
-                            height: nickLabel.height
-                            verticalAlignment: Text.AlignVCenter
-                        }
-
                         Label {
                             id: channelLabel
                             enabled: isSearchResult
@@ -220,24 +208,17 @@ MouseArea {
                                 background: Item {}
                             }
                         }
+                        Item { Layout.fillWidth: true }
                     }
-
-                    SlaqTextTooltips {
-                        id: contentLabel
-                        y: parent.topPadding
-                        color: window.palette.text
-                        linkColor: contentLabel.palette.link
-                        width: parent.width
-                        font.pixelSize: Theme.fontSizeLarge
-                        font.italic: model.IsChanged
-                        font.underline: model.Subtype === "me_message"
-                        verticalAlignment: Text.AlignVCenter
-                        chat: channelsList.channelModel
-                        text: model.Text
-                        wrapMode: Text.Wrap
-                        selectByMouse: true
-                        itemFocusOnUnselect: messageInput
-                    }
+                }
+                MessageBody {
+                    id: contentLabel
+                    width: parent.width
+                    message: model.Text
+                    chatModel: channelsList.channelModel
+                    focusTarget: messageInput
+                    edited: model.IsChanged
+                    action: model.Subtype === "me_message"
                 }
             }
         }
@@ -250,7 +231,7 @@ MouseArea {
 
         Column {
             width: parent.width
-            leftPadding: Theme.avatarSize + Theme.paddingMedium
+            leftPadding: itemDelegate.textIndent
             height: implicitHeight
             Repeater {
                 id: fileSharesRepeater
@@ -266,7 +247,7 @@ MouseArea {
         Column {
             width: parent.width
             height: implicitHeight
-            leftPadding: Theme.avatarSize + Theme.paddingMedium
+            leftPadding: itemDelegate.textIndent
 
             Repeater {
                 id: attachmentRepeater
@@ -300,7 +281,7 @@ MouseArea {
                                                       : ""
                 active: bareVideoId.length > 0
                 visible: active
-                width: active ? Math.min(480, Math.max(240, column.width - Theme.avatarSize - Theme.paddingMedium)) : 0
+                width: active ? Math.min(480, Math.max(240, column.width - itemDelegate.textIndent)) : 0
                 height: active ? Math.round(width * 9 / 16) : 0
                 sourceComponent: YoutubePreviewCard {
                     youtubeId: bareYoutubeLoader.bareVideoId
@@ -324,8 +305,8 @@ MouseArea {
         Flow {
             id: reactionsFlow
             visible: reactionsRepeater.count > 0
-            width: parent.width - Theme.avatarSize - Theme.paddingMedium
-            x: Theme.avatarSize + Theme.paddingMedium
+            width: parent.width - itemDelegate.textIndent
+            x: itemDelegate.textIndent
             spacing: 6
 
             Repeater {
@@ -393,8 +374,8 @@ MouseArea {
         Rectangle {
             id: repliesBar
             visible: ThreadReplyCount > 0 && !isReplies
-            x: Theme.avatarSize + Theme.paddingMedium
-            width: Math.min(parent.width - Theme.avatarSize - Theme.paddingMedium,
+            x: itemDelegate.textIndent
+            width: Math.min(parent.width - itemDelegate.textIndent,
                             Math.max(repliesRow.implicitWidth + 16, 220))
             height: visible ? 32 : 0
             radius: 6
@@ -417,7 +398,7 @@ MouseArea {
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.left: parent.left
                 anchors.leftMargin: 4
-                spacing: 6
+                spacing: 8
 
                 Row {
                     anchors.verticalCenter: parent.verticalCenter
@@ -425,24 +406,14 @@ MouseArea {
 
                     Repeater {
                         model: Math.min(ThreadReplies.length, 5)
-                        delegate: Rectangle {
-                            readonly property var replyObj: ThreadReplies[index]
-                            readonly property string avatarPath: (replyObj != null && replyObj.user != null && replyObj.user.avatarUrl !== "")
-                                                                 ? ("image://emoji/slack/" + replyObj.user.avatarUrl) : ""
-                            width: 24
-                            height: 24
-                            radius: 5
-                            clip: true
-                            color: Qt.rgba(window.palette.windowText.r, window.palette.windowText.g, window.palette.windowText.b, 0.12)
-                            visible: avatarPath.length > 0
-
-                            Image {
-                                anchors.fill: parent
-                                source: parent.avatarPath
-                                sourceSize: Qt.size(24, 24)
-                                fillMode: Image.PreserveAspectCrop
-                                smooth: true
-                            }
+                        delegate: RoundedAvatar {
+                            readonly property var person: ThreadReplies[index].user
+                            width: 22
+                            height: 22
+                            radius: 4
+                            name: person ? person.fullName || person.username : ""
+                            visible: name.length > 0 || source.toString().length > 0
+                            source: person && person.avatarUrl.toString() ? "image://emoji/slack/" + person.avatarUrl : ""
                         }
                     }
                 }
@@ -455,7 +426,7 @@ MouseArea {
                           : qsTr("%1 replies").arg(ThreadReplyCount)
                     color: "#1d9bd1"
                     font.pixelSize: 13
-                    font.weight: Font.DemiBold
+                    font.weight: Font.Medium
                     font.underline: repliesMouse.containsMouse
                 }
 

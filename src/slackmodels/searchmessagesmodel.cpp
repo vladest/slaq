@@ -1,4 +1,7 @@
+#include <QLoggingCategory>
 #include "searchmessagesmodel.h"
+
+Q_STATIC_LOGGING_CATEGORY(lcSearchMessagesModel, "slaq.SearchMessagesModel")
 
 SearchMessagesModel::SearchMessagesModel(QObject *parent,
                                          UsersModel *usersModel,
@@ -12,7 +15,7 @@ QList<int> SearchMessagesModel::searchPagesRetrieved() const
 
 void SearchMessagesModel::addSearchMessages(const QJsonArray &messages, int page)
 {
-    qDebug() << "Adding" << messages.count() << "search messages";
+    qCDebug(lcSearchMessagesModel) << "Adding" << messages.count() << "search messages";
     QList<Message*> parsed;
     parsed.reserve(messages.count());
 
@@ -24,7 +27,7 @@ void SearchMessagesModel::addSearchMessages(const QJsonArray &messages, int page
         Message* message = new Message;
         message->setData(messageObject);
         if (message->user_id.isEmpty()) {
-            qWarning() << "user id is empty" << messageObject;
+            qCWarning(lcSearchMessagesModel) << "user id is empty" << messageObject;
         }
         if (m_usersModel) {
             message->user = m_usersModel->user(message->user_id);
@@ -84,13 +87,13 @@ void SearchMessagesModel::preallocateTotal(int total)
 bool SearchMessagesModel::canFetchMore(const QModelIndex &parent) const
 {
     Q_UNUSED(parent)
-    qDebug() << "called can fetch more" << parent << m_fetched << m_total;
+    qCDebug(lcSearchMessagesModel) << "called can fetch more" << parent << m_fetched << m_total;
     return m_fetched < m_total;
 }
 
 void SearchMessagesModel::fetchMore(const QModelIndex &parent)
 {
     Q_UNUSED(parent)
-    qDebug() << "called fetch more" << parent;
+    qCDebug(lcSearchMessagesModel) << "called fetch more" << parent;
     emit fetchMoreData(m_searchQuery, m_lastPageFetched+1);
 }

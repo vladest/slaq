@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Layouts
 import QtQuick.Controls.Material
 import com.iskrembilen 1.0
 import ".."
@@ -188,10 +189,12 @@ ListView {
         property: "DateString"
         criteria: ViewSection.FullString
         labelPositioning: ViewSection.CurrentLabelAtStart
-        delegate: Label {
-            text: section
+        delegate: RowLayout {
             width: msgListView.width - msgListView.ScrollBar.vertical.width
-            horizontalAlignment: Text.AlignHCenter
+            spacing: 10
+            Rectangle { Layout.leftMargin: 12; Layout.fillWidth: true; implicitHeight: 1; color: Theme.divider(window.palette) }
+            Label { text: section; font.pixelSize: 12; font.weight: Font.Medium; topPadding: 4; bottomPadding: 4 }
+            Rectangle { Layout.rightMargin: 12; Layout.fillWidth: true; implicitHeight: 1; color: Theme.divider(window.palette) }
         }
     }
 

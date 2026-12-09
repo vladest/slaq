@@ -1,5 +1,8 @@
+#include <QLoggingCategory>
 #include "networkaccessmanager.h"
 #include "slacksecurity.h"
+
+Q_STATIC_LOGGING_CATEGORY(lcNetworkAccessManager, "slaq.NetworkAccessManager")
 
 NetworkAccessManager::NetworkAccessManager(QObject *parent) :
     QNetworkAccessManager(parent)
@@ -14,7 +17,7 @@ QNetworkReply *NetworkAccessManager::createRequest(Operation op, const QNetworkR
         QNetworkRequest copy(request);
         const QUrl targetUrl(url.path().mid(1));
         if (!SlackSecurity::isAllowedAuthUrl(targetUrl)) {
-            qWarning() << "Blocked team:// request to untrusted URL:" << targetUrl.scheme() << targetUrl.host();
+            qCWarning(lcNetworkAccessManager) << "Blocked team:// request to untrusted URL:" << targetUrl.scheme() << targetUrl.host();
             copy.setUrl(QUrl());
             return QNetworkAccessManager::createRequest(op, copy, outgoingData);
         }
@@ -24,7 +27,7 @@ QNetworkReply *NetworkAccessManager::createRequest(Operation op, const QNetworkR
         const QString token = config->accessToken(teamKey);
         const QString cookie = config->sessionCookie(teamKey);
         if (token.isEmpty()) {
-            qWarning() << "token for team" << url.host() << "not found";
+            qCWarning(lcNetworkAccessManager) << "token for team" << url.host() << "not found";
         }
         SlackSecurity::applySlackAuthHeaders(copy, token, cookie);
         return QNetworkAccessManager::createRequest(op, copy, outgoingData);

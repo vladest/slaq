@@ -19,7 +19,7 @@ Page {
     onChannelChanged: {
         usersTyping = []
         input.hideNickPopup()
-        if (channel != null) {
+        if (channelRoot.channel !== null) {
             title = (channel.type === ChatsModel.Conversation ||
                      channel.type === ChatsModel.MultiUserConversation ||
                      channel.type === ChatsModel.Group)
@@ -66,49 +66,71 @@ Page {
         }
     }
 
-    header: RowLayout {
-        spacing: 10
-        width: parent.width
-        height: channelTitle.paintedHeight > Theme.headerSize ? channelTitle.paintedHeight + Theme.paddingMedium : Theme.headerSize
-        Label {
-            text: "#" + channelRoot.title
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-            Layout.fillHeight: true
-            font.bold: true
-        }
-        SlackText {
-            id: channelTitle
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            font.bold: false
-            chat: channelsList.channelModel
-            text: channelRoot.channel != null ? channelRoot.channel.topic : ""
-            wrapMode: Text.Wrap
-            onLinkHovered: function(link, x, y) {
-                if (link !== "") {
-                    msgToolTip.text = link
-                    var coord = mapToItem(teamsSwipe, x, 0)
-                    msgToolTip.x = coord.x - msgToolTip.width/2
-                    msgToolTip.y = coord.y - (msgToolTip.height + Theme.paddingSmall)
-                    msgToolTip.open()
-                } else {
-                    msgToolTip.close()
-                }
+    header: Rectangle {
+        implicitHeight: 46
+        color: window.palette.window
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 16
+            anchors.rightMargin: 16
+            spacing: 8
+            Label {
+                Layout.fillWidth: true
+                text: (channel && (channel.type === ChatsModel.Channel || channel.type === ChatsModel.Group) ? "#" : "") + channelRoot.title
+                font.pixelSize: 17
+                font.bold: true
+                color: Theme.primary(palette)
+                elide: Text.ElideRight
             }
-            onLinkActivated: function(link) {
-                if (link.indexOf("slaq://") === 0) {
-                    if (link.indexOf("slaq://channel") === 0) {
-                        var id = link.replace("slaq://channel/", "")
-                        SlackClient.joinChannel(teamRoot.teamId, id)
+            SidebarIcon {
+                visible: channel && channel.memberCount >= 0
+                symbol: "members"
+                stroke: Theme.muted(window.palette)
+            }
+            Label {
+                visible: channel && channel.memberCount >= 0
+                text: channel ? channel.memberCount : ""
+                color: Theme.muted(palette)
+                Accessible.name: qsTr("%1 members").arg(text)
+            }
+            ToolButton {
+                id: infoButton
+                Layout.preferredWidth: 28
+                Layout.preferredHeight: 28
+                Accessible.name: qsTr("Conversation info")
+                ToolTip.visible: hovered
+                ToolTip.text: Accessible.name
+                contentItem: Item {
+                    SidebarIcon { anchors.centerIn: parent; symbol: "info"; stroke: Theme.muted(window.palette) }
+                }
+                onClicked: conversationInfo.open()
+                Popup {
+                    id: conversationInfo
+                    width: Math.min(320, channelRoot.width - 32)
+                    x: infoButton.width - width
+                    y: infoButton.height
+                    padding: 12
+                    contentItem: Column {
+                        spacing: 8
+                        Label { text: channelRoot.title; font.bold: true; width: parent.width; wrapMode: Text.Wrap }
+                        SlaqTextTooltips {
+                            width: parent.width
+                            visible: text.length > 0
+                            chat: channelsList.channelModel
+                            text: channel ? channel.topic : ""
+                            itemFocusOnUnselect: input.messageInput
+                            function handleLink(link) {
+                                if (link.startsWith("slaq://channel/"))
+                                    SlackClient.joinChannel(teamRoot.teamId, link.slice(15))
+                                else SlackClient.openExternalUrl(link)
+                            }
+                        }
+                        Label { width: parent.width; visible: text.length > 0; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: channel ? channel.purpose : "" }
                     }
-                } else {
-                    SlackClient.openExternalUrl(link)
                 }
             }
         }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.divider(window.palette) }
     }
 
     RepliesList {
@@ -134,28 +156,7 @@ Page {
                 loaderIndicator.visible = true
             }
 
-            Rectangle {
-                width: parent.width - parent.ScrollBar.vertical.width - 10
-                height: 50
-                opacity: messagesListView.contentY > messagesListView.originY ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 100 } }
-                gradient: Gradient {
-                    GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.5) }
-                    GradientStop { position: 1.0; color: "transparent" }
-                }
-            }
 
-            Rectangle {
-                width: parent.width - parent.ScrollBar.vertical.width - 10
-                height: 50
-                anchors.bottom: parent.bottom
-                opacity: messagesListView.contentY - messagesListView.originY < messagesListView.contentHeight - messagesListView.height ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 100 } }
-                gradient: Gradient {
-                    GradientStop { position: 0.0; color: "transparent" }
-                    GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.5) }
-                }
-            }
         }
 
         MessageInput {
@@ -185,6 +186,7 @@ Page {
 
         Label {
             id: userTypingLabel
+            visible: text.length > 0
             Layout.fillWidth: true
             Layout.bottomMargin: Theme.paddingSmall
             font.pixelSize: Theme.fontSizeSmall

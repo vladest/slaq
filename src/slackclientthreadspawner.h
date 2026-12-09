@@ -35,6 +35,7 @@ public:
     Q_INVOKABLE MessageListModel *getSearchMessages(const QString &teamId);
     Q_INVOKABLE FilesSharesModel *getFilesSharesModel(const QString &teamId);
     Q_INVOKABLE void reconnectClient();
+    Q_INVOKABLE QVariantList activeHuddles(const QString &teamId);
     Q_INVOKABLE Chat *getChannel(const QString& teamId, const QString& channelId);
     Q_INVOKABLE void dumpChannel(const QString& teamId, const QString& channelId);
     Q_INVOKABLE QString resourceForFileType(const QString& fileType, const QString& fileName);
@@ -44,6 +45,8 @@ public:
     Q_INVOKABLE bool openExternalUrl(const QString &url) const;
     Q_INVOKABLE QString sanitizeFilename(const QString &name) const;
 signals:
+    void huddlesChanged(const QString &teamId);
+    void attachmentVideoReady(QObject *player, const QUrl &source, const QString &error);
     void desktopNotification(const QString &teamId, const QString &channelId, const QString &title, const QString &body);
     void threadStarted();
 
@@ -166,7 +169,7 @@ public slots:
 
     void onOnlineChanged(const QString& teamId);
 
-    void setMediaSource(QObject *mediaPlayer, const QString& teamId, const QString& url);
+    QString setMediaSource(QObject *mediaPlayer, const QString& teamId, const QString& url);
     QString teamToken(const QString& teamId);
 
     void onUsersDataChanged(const QList<QPointer<SlackUser> > &users, bool last);

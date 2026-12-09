@@ -1,3 +1,4 @@
+#include <QLoggingCategory>
 #include "slackembeddedlogin.h"
 #include "slacksecurity.h"
 
@@ -18,6 +19,8 @@
 #include <QWebEngineSettings>
 #include <QWebEngineView>
 #endif
+
+Q_STATIC_LOGGING_CATEGORY(lcSlackEmbeddedLogin, "slaq.SlackEmbeddedLogin")
 
 SlackEmbeddedLogin::SlackEmbeddedLogin(QObject *parent)
     : QObject(parent)
@@ -159,7 +162,7 @@ void SlackEmbeddedLogin::startWebKitGtkHelper(const QUrl &loginUrl, const QStrin
             return;
         }
         const QString errStr = m_helperProcess ? m_helperProcess->errorString() : QString();
-        qWarning() << "Embedded login helper error:" << err << errStr;
+        qCWarning(lcSlackEmbeddedLogin) << "Embedded login helper error:" << err << errStr;
         cleanup();
         emit failed(tr("Failed to launch WebKitGTK login window: %1").arg(errStr));
     });
@@ -176,7 +179,7 @@ void SlackEmbeddedLogin::startWebKitGtkHelper(const QUrl &loginUrl, const QStrin
         cleanup();
 
         if (!stderrData.isEmpty()) {
-            qDebug() << "slaq-login-helper stderr:" << QString::fromUtf8(stderrData).left(512);
+            qCDebug(lcSlackEmbeddedLogin) << "slaq-login-helper stderr:" << QString::fromUtf8(stderrData).left(512);
         }
 
         if (exitStatus != QProcess::NormalExit || exitCode != 0) {

@@ -1,7 +1,10 @@
+#include <QLoggingCategory>
 #include "switchrole.h"
 #include "qqmlsortfilterproxymodel.h"
 #include "filters/filter.h"
 #include <QtQml>
+
+Q_STATIC_LOGGING_CATEGORY(lcSwitchRole, "slaq.SwitchRole")
 
 namespace qqsfpm {
 
@@ -127,12 +130,12 @@ QVariant SwitchRole::data(const QModelIndex &sourceIndex, const QQmlSortFilterPr
         if (filter->filterAcceptsRow(sourceIndex, proxyModel)) {
             auto attached = static_cast<SwitchRoleAttached*>(qmlAttachedPropertiesObject<SwitchRole>(filter, false));
             if (!attached) {
-                qWarning() << "No SwitchRole.value provided for this filter" << filter;
+                qCWarning(lcSwitchRole) << "No SwitchRole.value provided for this filter" << filter;
                 continue;
             }
             QVariant value = attached->value();
             if (!value.isValid()) {
-                qWarning() << "No SwitchRole.value provided for this filter" << filter;
+                qCWarning(lcSwitchRole) << "No SwitchRole.value provided for this filter" << filter;
                 continue;
             }
             return value;

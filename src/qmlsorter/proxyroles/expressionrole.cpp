@@ -1,6 +1,9 @@
+#include <QLoggingCategory>
 #include "expressionrole.h"
 #include "qqmlsortfilterproxymodel.h"
 #include <QtQml>
+
+Q_STATIC_LOGGING_CATEGORY(lcExpressionRole, "slaq.ExpressionRole")
 
 namespace qqsfpm {
 
@@ -83,7 +86,7 @@ QVariant ExpressionRole::data(const QModelIndex& sourceIndex, const QQmlSortFilt
         QVariant result = expression.evaluate();
 
         if (expression.hasError()) {
-            qWarning() << expression.error();
+            qCWarning(lcExpressionRole) << expression.error();
             return true;
         }
         return result;

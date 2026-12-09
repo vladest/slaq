@@ -1,32 +1,29 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Dialogs as QQDialogs
-import QtCore
 
 import ".."
 import "../components"
 
 Item {
+    id: fileViewer
     property var fileshare
+    readonly property bool isVideo: !!fileshare && (fileshare.mimetype.startsWith("video/") || /^(mp4|mov|webm|m4v|mkv|avi)$/i.test(fileshare.filetype))
     width: fvColumn.implicitWidth
     height: fvColumn.implicitHeight
-    property real expandedImageWidth: msgListView
+    property real expandedImageWidth: 440
 
-    QQDialogs.FileDialog {
-        id: fileSaveDialog
-        title: "Please choose file name"
-        selectedFile: StandardPaths.writableLocation(StandardPaths.DownloadLocation) + "/" + SlackClient.sanitizeFilename(fileshare.name)
-        currentFolder: StandardPaths.writableLocation(StandardPaths.DownloadLocation)
-        fileMode: QQDialogs.FileDialog.SaveFile
-        onAccepted: {
-            progressBar.value = 0
-            downloadManager.append(fileshare.url_private_download, selectedFile, SlackClient.teamToken(teamId))
-        }
+    property url downloadUrl
+    function saveAttachment(file) {
+        downloadUrl = file.url_private_download.toString() ? file.url_private_download : file.url_private
+        progressBar.value = 0
+        downloadManager.saveAttachment(Window.window, downloadUrl, file.name, file.title,
+                                       file.mimetype, SlackClient.teamToken(teamId))
     }
+
     Connections {
         target: downloadManager
         function onDownloaded(url, progress) {
-            if (url === fileshare.url_private_download) {
+            if (url.toString() === fileViewer.downloadUrl.toString()) {
                 progressBar.value = progress
             }
         }
@@ -43,26 +40,26 @@ Item {
 
         Loader {
             id: loader
-            Component.onCompleted: {
-                console.warn("mime type:", fileshare.mimetype)
-                if (fileshare.mimetype.indexOf("video") !== -1) {
-                    setSource("qrc:/qml/components/VideoFileViewer.qml",
-                              { "previewThumb" :fileshare.thumb_video.toString().length > 0 ?
-                                                    "team://" + teamId + "/" + fileshare.thumb_video :
-                                                    "qrc:/icons/video-thumbnail.png",
-                                  "videoUrl": fileshare.url_private_download})
-                } else if (fileshare.mimetype.indexOf("image") !== -1) {
-                    setSource("qrc:/qml/components/ImageFileViewer.qml")
-                } else if (fileshare.mimetype.indexOf("text") !== -1) {
-                    setSource("qrc:/qml/components/TextFileViewer.qml")
-                } else {
-                    console.warn("Unknown file type:", fileshare.mimetype)
-                    setSource("qrc:/qml/components/UnknownFileViewer.qml")
+            sourceComponent: !fileshare ? null : fileViewer.isVideo ? videoView
+                             : fileshare.mimetype.startsWith("image/") ? imageView
+                             : fileshare.mimetype.startsWith("text/") ? textView : otherView
+            Component {
+                id: videoView
+                VideoFileViewer {
+                    width: Math.max(1, Math.min(360, expandedImageWidth - 80))
+                    height: Math.round(width * 9 / 16)
+                    adjustThumbSize: false
+                    previewThumb: fileshare.thumb_video.toString() ? "team://" + teamId + "/" + fileshare.thumb_video : "qrc:/icons/video-thumbnail.png"
+                    videoUrl: fileshare.url_private_download.toString() ? fileshare.url_private_download : fileshare.url_private
                 }
             }
+            Component { id: imageView; ImageFileViewer {} }
+            Component { id: textView; TextFileViewer {} }
+            Component { id: otherView; UnknownFileViewer {} }
 
             MouseArea {
                 id: mouArea
+                enabled: !fileViewer.isVideo
                 anchors.fill: parent
                 hoverEnabled: true
                 z: loader.item != null ? loader.item.z + 100 : 100 //workaround since for Text item
@@ -86,6 +83,8 @@ Item {
         }
     }
 
+    HoverHandler { id: fileHover }
+
     Control {
         id: overlayControls
         width: loader.item != null ? loader.item.width : 0
@@ -97,14 +96,14 @@ Item {
             topMargin: Theme.paddingMedium/2
             leftMargin: Theme.paddingMedium/2
         }
-        visible: mouArea.containsMouse || hovered
+        visible: fileHover.hovered || hovered
         Row {
             anchors.fill: parent
             anchors.margins: Theme.paddingMedium/2
             spacing: 5
             Button {
                 text: "\u21E9"
-                onClicked: fileSaveDialog.open()
+                onClicked: fileViewer.saveAttachment(fileshare)
             }
         }
     }

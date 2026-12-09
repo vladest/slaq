@@ -5,6 +5,8 @@
 #include <QHash>
 #include <QTemporaryFile>
 
+class QWindow;
+
 class DownloadManager: public QObject
 {
     Q_OBJECT
@@ -12,6 +14,8 @@ public:
     explicit DownloadManager(QObject *parent = nullptr);
     ~DownloadManager() override;
 
+    Q_INVOKABLE void saveAttachment(QWindow *window, const QUrl &url, const QString &name,
+                                    const QString &title, const QString &mimeType, const QString &token);
     Q_INVOKABLE void append(const QUrl &url, const QString& where, const QString& token);
     Q_INVOKABLE void clearBuffer(const QUrl &url);
     Q_INVOKABLE QByteArray buffer(const QUrl &url);

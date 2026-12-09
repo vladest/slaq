@@ -1,3 +1,4 @@
+#include <QLoggingCategory>
 #include "imagescache.h"
 #include "slacksecurity.h"
 
@@ -23,6 +24,8 @@
 #include <QMutableListIterator>
 
 #include <QImageReader>
+
+Q_STATIC_LOGGING_CATEGORY(lcImagesCache, "slaq.ImagesCache")
 
 static const QString slackImagesSubdir = QStringLiteral("slack_images_cache");
 static const QString slackImagesPrefix = QStringLiteral("slack/");
@@ -165,12 +168,12 @@ QImage ImagesCache::image(const QString &id, bool *willLoadAsync, bool allowNetw
         QString iconPath = id;
         iconPath.remove(0, slackImagesPrefix.size());
         if (iconPath.isEmpty()) {
-            qWarning() << "Empty id" << id;
+            qCWarning(lcImagesCache) << "Empty id" << id;
             return image_;
         }
         const QUrl iconUrl(iconPath);
         if (!SlackSecurity::isSafeRemoteImageUrl(iconUrl)) {
-            qWarning() << "Blocked unsafe remote image URL:" << iconUrl.scheme() << iconUrl.host();
+            qCWarning(lcImagesCache) << "Blocked unsafe remote image URL:" << iconUrl.scheme() << iconUrl.host();
             return image_;
         }
 
@@ -196,7 +199,7 @@ QImage ImagesCache::image(const QString &id, bool *willLoadAsync, bool allowNetw
         QString iconPath = id;
         iconPath.remove(0, slackTeamImagesPrefix.size());
         if (iconPath.isEmpty()) {
-            qWarning() << "Empty id" << id;
+            qCWarning(lcImagesCache) << "Empty id" << id;
             return image_;
         }
         const QUrl iconUrl(iconPath);
@@ -217,7 +220,7 @@ QImage ImagesCache::image(const QString &id, bool *willLoadAsync, bool allowNetw
         }
         const QUrl emojiUrl(einfo->image());
         if (!SlackSecurity::isSafeRemoteImageUrl(emojiUrl)) {
-            qWarning() << "Blocked unsafe custom emoji URL:" << emojiUrl.scheme() << emojiUrl.host();
+            qCWarning(lcImagesCache) << "Blocked unsafe custom emoji URL:" << emojiUrl.scheme() << emojiUrl.host();
             return image_;
         }
         path_ = cachePathForUrl(QStringLiteral("teams_emojis"), emojiUrl);
@@ -235,7 +238,7 @@ QImage ImagesCache::image(const QString &id, bool *willLoadAsync, bool allowNetw
         imgReader.setDecideFormatFromContent(true);
         image_ = imgReader.read();
         if (image_.isNull()) {
-            qWarning() << "Error loading image" << path_ << imgReader.errorString() << id;
+            qCWarning(lcImagesCache) << "Error loading image" << path_ << imgReader.errorString() << id;
         }
     } else if (allowNetwork) {
         if (willLoadAsync != nullptr) {
@@ -279,7 +282,7 @@ void ImagesCache::onImageRequestedViaHttp(const QString &id)
     }
     if (!url.isValid() || url.isEmpty() ||
         (requireRemoteImageCheck && !SlackSecurity::isSafeRemoteImageUrl(url))) {
-        qWarning() << "Blocked image HTTP request for URL:" << url.scheme() << url.host();
+        qCWarning(lcImagesCache) << "Blocked image HTTP request for URL:" << url.scheme() << url.host();
         emit imageLoaded(id);
         return;
     }
@@ -307,12 +310,12 @@ void ImagesCache::parseSlackJson()
 {
     QFile emojiFile(QStringLiteral(":/data/emojis-slack.json"));
     if (!emojiFile.open(QIODevice::ReadOnly)) {
-        qWarning() << "Failed to open emojis-slack file for reading";
+        qCWarning(lcImagesCache) << "Failed to open emojis-slack file for reading";
         return;
     }
     const QJsonArray emojisArray = QJsonDocument::fromJson(emojiFile.readAll()).array();
     if (emojisArray.isEmpty()) {
-        qWarning() << "Failed to parse emojis file";
+        qCWarning(lcImagesCache) << "Failed to parse emojis file";
         return;
     }
 
@@ -402,7 +405,7 @@ void ImagesCache::parseSlackJson()
                 m_emojiList.insert(key, einfo);
             }
         }
-        qDebug() << "readed" << m_emojiList.count() << "emoji icons";
+        qCDebug(lcImagesCache) << "readed" << m_emojiList.count() << "emoji icons";
     }
     m_databaseLoaded.store(true);
     QMetaObject::invokeMethod(this, "emojisDatabaseReaded", Qt::QueuedConnection);
@@ -428,14 +431,14 @@ void ImagesCache::onImageRequestFinished()
     };
 
     if (reply->error() != QNetworkReply::NoError) {
-        qDebug() << "Error request images data" << reply->error() << reply->url().host();
+        qCDebug(lcImagesCache) << "Error request images data" << reply->error() << reply->url().host();
         notifyDone();
         return;
     }
 
     const QByteArray arr = reply->readAll();
     if (id.isEmpty() || arr.isEmpty() || arr.size() > (32 * 1024 * 1024)) {
-        qWarning() << "Rejected empty or oversized image payload for" << id;
+        qCWarning(lcImagesCache) << "Rejected empty or oversized image payload for" << id;
         notifyDone();
         return;
     }
@@ -447,7 +450,7 @@ void ImagesCache::onImageRequestFinished()
     QImageReader validator(&buffer);
     validator.setDecideFormatFromContent(true);
     if (!validator.canRead()) {
-        qWarning() << "Rejected non-image response for" << id << validator.errorString();
+        qCWarning(lcImagesCache) << "Rejected non-image response for" << id << validator.errorString();
         notifyDone();
         return;
     }
@@ -474,7 +477,7 @@ void ImagesCache::onImageRequestFinished()
     } else {
         customEmoji = getEmojiInfo(id);
         if (customEmoji == nullptr || !(customEmoji->imagesExist().testFlag(EmojiInfo::ImageSlackTeam))) {
-            qWarning() << "custom emoji id is not found" << id;
+            qCWarning(lcImagesCache) << "custom emoji id is not found" << id;
             notifyDone();
             return;
         }
@@ -492,7 +495,7 @@ void ImagesCache::onImageRequestFinished()
             customEmoji->setCached(true);
         }
     } else {
-        qWarning() << "Failed to write cached image" << f.fileName() << f.errorString();
+        qCWarning(lcImagesCache) << "Failed to write cached image" << f.fileName() << f.errorString();
     }
     notifyDone();
 }

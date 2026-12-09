@@ -1,3 +1,4 @@
+#include <QLoggingCategory>
 #include "youtubevideourlparser.h"
 
 #include <QCoreApplication>
@@ -24,6 +25,8 @@
 #include <QWebEngineSettings>
 #include <QWebEngineView>
 #endif
+
+Q_STATIC_LOGGING_CATEGORY(lcYoutubeVideoUrlParser, "slaq.YoutubeVideoUrlParser")
 
 namespace {
 
@@ -125,7 +128,7 @@ YoutubeVideoUrlParser::YoutubeVideoUrlParser(QObject *parent)
 {
     m_ytDlpPath = findYtDlpBinary();
     if (!m_ytDlpPath.isEmpty()) {
-        qDebug() << "Using yt-dlp binary:" << m_ytDlpPath;
+        qCDebug(lcYoutubeVideoUrlParser) << "Using yt-dlp binary:" << m_ytDlpPath;
     }
     m_webKitHelperPath = findWebKitHelperBinary();
 
@@ -248,7 +251,7 @@ bool YoutubeVideoUrlParser::ensureProxyServer()
                 this, &YoutubeVideoUrlParser::handleProxyConnection);
     }
     if (!m_proxyServer->listen(QHostAddress::LocalHost, 0)) {
-        qWarning() << "Failed to start local YouTube media proxy:" << m_proxyServer->errorString();
+        qCWarning(lcYoutubeVideoUrlParser) << "Failed to start local YouTube media proxy:" << m_proxyServer->errorString();
         return false;
     }
     return true;
@@ -439,7 +442,7 @@ void YoutubeVideoUrlParser::dispatchProxyUpstream(QTcpSocket *socket,
             }
             if (status == 403 && attempt < 2) {
                 const int delayMs = (attempt == 0) ? 2500 : 3000;
-                qDebug() << "YouTube HLS proxy got 403; retrying after" << delayMs << "ms warmup";
+                qCDebug(lcYoutubeVideoUrlParser) << "YouTube HLS proxy got 403; retrying after" << delayMs << "ms warmup";
                 QTimer::singleShot(delayMs, this, [this, sockPtr, method, route, rangeHeader, attempt]() {
                     dispatchProxyUpstream(sockPtr, method, route, rangeHeader, attempt + 1);
                 });
@@ -501,7 +504,7 @@ void YoutubeVideoUrlParser::dispatchProxyUpstream(QTcpSocket *socket,
         if (status == 403 && attempt < 2) {
             *retrying = true;
             const int delayMs = (attempt == 0) ? 2500 : 3000;
-            qDebug() << "YouTube proxy upstream HTTP 403 for" << replyPtr->url().host()
+            qCDebug(lcYoutubeVideoUrlParser) << "YouTube proxy upstream HTTP 403 for" << replyPtr->url().host()
                      << "- waiting" << delayMs << "ms for YouTube stream warmup (attempt" << (attempt + 1) << ")";
             replyPtr->abort();
             QTimer::singleShot(delayMs, this, [this, sockPtr, method, route, rangeHeader, attempt]() {
@@ -510,7 +513,7 @@ void YoutubeVideoUrlParser::dispatchProxyUpstream(QTcpSocket *socket,
             return;
         }
         if (status >= 400) {
-            qWarning() << "YouTube proxy upstream HTTP" << status << "for" << replyPtr->url().host();
+            qCWarning(lcYoutubeVideoUrlParser) << "YouTube proxy upstream HTTP" << status << "for" << replyPtr->url().host();
         }
         *headersSent = true;
         QByteArray header;
@@ -688,7 +691,7 @@ void YoutubeVideoUrlParser::startYtDlpResolve(const QString &videoId, bool useFa
     timeoutTimer->setSingleShot(true);
     connect(timeoutTimer, &QTimer::timeout, proc, [proc, videoId]() {
         if (proc->state() != QProcess::NotRunning) {
-            qWarning() << "yt-dlp timed out for" << videoId;
+            qCWarning(lcYoutubeVideoUrlParser) << "yt-dlp timed out for" << videoId;
             proc->kill();
         }
     });
@@ -706,11 +709,11 @@ void YoutubeVideoUrlParser::startYtDlpResolve(const QString &videoId, bool useFa
                 errMsg = tr("Failed to resolve YouTube stream");
             }
             if (!useFallbackClients) {
-                qDebug() << "yt-dlp default clients failed for" << videoId << "(" << errMsg << "), retrying fallback clients";
+                qCDebug(lcYoutubeVideoUrlParser) << "yt-dlp default clients failed for" << videoId << "(" << errMsg << "), retrying fallback clients";
                 startYtDlpResolve(videoId, true);
                 return;
             }
-            qWarning() << "yt-dlp failed for" << videoId << ":" << errMsg;
+            qCWarning(lcYoutubeVideoUrlParser) << "yt-dlp failed for" << videoId << ":" << errMsg;
             emit urlError(videoId, errMsg);
             return;
         }
@@ -742,7 +745,7 @@ void YoutubeVideoUrlParser::startYtDlpResolve(const QString &videoId, bool useFa
         // when yt-dlp's JS challenge solver fails (common on older distro yt-dlp builds).
         const QString clientParam = QUrlQuery(upstreamUrl).queryItemValue(QStringLiteral("c"));
         if (!useFallbackClients && clientParam == QLatin1String("ANDROID_VR")) {
-            qDebug() << "yt-dlp returned ANDROID_VR stream for" << videoId << "- retrying android client";
+            qCDebug(lcYoutubeVideoUrlParser) << "yt-dlp returned ANDROID_VR stream for" << videoId << "- retrying android client";
             startYtDlpResolve(videoId, true);
             return;
         }
@@ -847,7 +850,7 @@ bool YoutubeVideoUrlParser::openWebPlayer(const QString &videoId, const QString 
         if (proc->waitForStarted(2000)) {
             return true;
         }
-        qWarning() << "Failed to start WebKitGTK YouTube player:" << proc->errorString();
+        qCWarning(lcYoutubeVideoUrlParser) << "Failed to start WebKitGTK YouTube player:" << proc->errorString();
         m_webPlayerProcess = nullptr;
         proc->deleteLater();
     }

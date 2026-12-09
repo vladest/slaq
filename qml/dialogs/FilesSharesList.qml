@@ -1,8 +1,6 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import QtQuick.Dialogs as QQDialogs
-import QtCore
 
 import ".."
 import "../pages"
@@ -44,26 +42,19 @@ Drawer {
         }
     }
 
-    QQDialogs.FileDialog {
-        id: fileSaveDialog
-        title: "Please choose file name"
-        property string fileName: ""
-        property url downloadUrl: ""
-
-        selectedFile: StandardPaths.writableLocation(StandardPaths.DownloadLocation) + "/" + SlackClient.sanitizeFilename(fileName)
-        fileMode: QQDialogs.FileDialog.SaveFile
-        currentFolder: StandardPaths.writableLocation(StandardPaths.DownloadLocation)
-        onAccepted: {
-            progressBar.value = 0
-            downloadManager.append(downloadUrl, selectedFile, SlackClient.teamToken(teamId))
-        }
+    property url downloadUrl
+    function saveAttachment(file) {
+        downloadUrl = file.url_private_download.toString() ? file.url_private_download : file.url_private
+        progressBar.value = 0
+        downloadManager.saveAttachment(Window.window, downloadUrl, file.name, file.title,
+                                       file.mimetype, SlackClient.teamToken(teamId))
     }
 
     Connections {
         target: downloadManager
         function onDownloaded(url, progress) {
-            console.log("downloading", progress, url.toString(), fileSaveDialog.downloadUrl)
-            if (url === fileSaveDialog.downloadUrl) {
+            console.log("downloading", progress, url.toString(), filesSharesDialog.downloadUrl)
+            if (url.toString() === filesSharesDialog.downloadUrl.toString()) {
                 progressBar.value = progress
             }
         }
@@ -155,9 +146,7 @@ Drawer {
                             font.pixelSize: Theme.fontSizeLarge
                             text: "\u21E9"
                             onClicked: {
-                                fileSaveDialog.fileName = fileShare.name
-                                fileSaveDialog.downloadUrl = fileShare.url_private_download
-                                fileSaveDialog.open()
+                                filesSharesDialog.saveAttachment(fileShare)
                             }
                         }
                     }

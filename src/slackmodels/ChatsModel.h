@@ -38,7 +38,9 @@ public:
         PresenceIcon,
         Section,
         LastUpdated,
-        IsStarred
+        IsStarred,
+        IsPrivate,
+        DirectUser
     };
 
     enum ChatType {
@@ -95,6 +97,7 @@ public:
 public slots:
     void onUsersDataChanged(const QModelIndex &topLeft, const QModelIndex &bottomRight, const QVector<int> &roles = QVector<int>());
 private:
+    bool isAppConversation(const Chat *chat) const;
     QString getSectionName(Chat *chat) const;
     void rebuildRowIndex();
 
@@ -118,6 +121,8 @@ class Chat: public QObject
     Q_PROPERTY(QString name MEMBER name CONSTANT)
     Q_PROPERTY(QString user MEMBER user CONSTANT)
     Q_PROPERTY(QString readableName MEMBER readableName CONSTANT)
+    Q_PROPERTY(int memberCount MEMBER memberCount CONSTANT)
+    Q_PROPERTY(QString purpose MEMBER purpose CONSTANT)
     Q_PROPERTY(QString topic MEMBER topic NOTIFY topicChanged)
     Q_PROPERTY(quint64 creationDate MEMBER creationDate CONSTANT)
     Q_PROPERTY(quint64 lastRead READ lastRead NOTIFY lastReadChanged)
@@ -137,12 +142,14 @@ public:
     Q_INVOKABLE bool isChatEmpty() const;
 
     QString id;
+    QPointer<SlackUser> directUser;
     QString presence;
     ChatsModel::ChatType type;
     QString name;
     QString user;
     QString readableName;
     QString topic;
+    int memberCount = -1;
     QString purpose;
     quint64 creationDate { 0 };
     quint64 lastUpdated { 0 };

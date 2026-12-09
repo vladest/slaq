@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QLoggingCategory>
 #include <QtQuick/private/qquicktextdocument_p.h>
 #include <QtQuick/private/qquicktext_p_p.h>
 #include <QtQuick/private/qquickpalette_p.h>
@@ -19,6 +20,8 @@
 #include "qplatformdefs.h"
 
 #include "slaqtext.h"
+
+Q_DECLARE_LOGGING_CATEGORY(lcSlackTextPrivate)
 
 class SlackTextPrivate
 {
@@ -120,7 +123,7 @@ public:
     }
 
     static inline SlackTextPrivate *get(SlackText *t) {
-        qWarning() << "SlackTextPrivate *get";
+        qCWarning(lcSlackTextPrivate) << "SlackTextPrivate *get";
         return t->d_func();
     }
 

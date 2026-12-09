@@ -6,6 +6,9 @@ import ".."
 
 Item {
     id: videoItem
+    implicitWidth: 360
+    implicitHeight: 203
+    property bool preparing: false
     property url previewThumb
     property url videoUrl
     // set if playbacks do not require Slack auth headers
@@ -57,12 +60,14 @@ Item {
     }
 
     Connections {
-        target: downloadManager
-        function onFinished(url, fileName, error) {
-            if (url === videoUrl) {
-                console.log("set temp source", url, fileName)
-                video.source = "file://" + fileName
-                playButton.enabled = true
+        target: SlackClient
+        function onAttachmentVideoReady(player, source, error) {
+            if (player !== video) return
+            videoItem.preparing = false
+            videoItem.inlineError = error
+            if (!error) {
+                video.source = source
+                video.play()
             }
         }
     }
@@ -87,12 +92,7 @@ Item {
             }
         }
         onErrorOccurred: function(error, errorString) {
-            console.error("error for " + source + " : " + error + " (" + errorString + ") playback state: " + playbackState)
-            if (videoItem.youtubeId.length > 0) {
-                videoItem.inlineError = errorString.length > 0 ? errorString : qsTr("Playback error")
-            } else if (error === MediaPlayer.ResourceError) {
-                errorDialog.showError("Media player", "Error playing video. Please, download the video and play locally")
-            }
+            videoItem.inlineError = errorString || qsTr("Playback error")
         }
     }
 
@@ -115,7 +115,7 @@ Item {
         width: 40
         height: 40
         visible: videoItem.inlineError.length === 0
-                 && (video.mediaStatus === MediaPlayer.LoadingMedia
+                 && (videoItem.preparing || video.mediaStatus === MediaPlayer.LoadingMedia
                      || video.mediaStatus === MediaPlayer.BufferingMedia)
         running: visible
     }
@@ -181,7 +181,7 @@ Item {
 
             ToolButton {
                 id: playButton
-                enabled: videoUrl.toString().length > 0
+                enabled: !videoItem.preparing && videoUrl.toString().length > 0
                 implicitWidth: 32
                 implicitHeight: 32
                 padding: 0
@@ -289,18 +289,20 @@ Item {
     }
 
     function clicked() {
+        if (preparing || !videoUrl.toString()) return
         inlineError = ""
-        if (video.playbackState !== MediaPlayer.PlayingState) {
-            if (video.playbackState === MediaPlayer.StoppedState) {
-                if (directPlay)
-                    video.source = videoUrl
-                else
-                    SlackClient.setMediaSource(video, teamId, videoUrl)
-            }
-            video.play()
-        } else {
+        if (video.playbackState === MediaPlayer.PlayingState) {
             video.pause()
+            return
         }
+        if (!directPlay && !video.source.toString()) {
+            preparing = true
+            inlineError = SlackClient.setMediaSource(video, teamId, videoUrl)
+            if (inlineError) preparing = false
+            return
+        }
+        if (directPlay && !video.source.toString()) video.source = videoUrl
+        video.play()
     }
     function hovered(isHovered) {}
 }

@@ -165,6 +165,7 @@ public slots:
 
 private:
     QMap<QString, QPointer<SlackUser>> m_users;
+    QHash<QString, QString> m_botUserIds;
     QStringList m_userIds;
     bool m_addingUsers { false };
     bool m_usersFetched { false };

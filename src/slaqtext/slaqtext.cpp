@@ -1,3 +1,4 @@
+#include <QLoggingCategory>
 #include "slaqtext.h"
 #include "slaqtext_p.h"
 #include <QTextBoundaryFinder>
@@ -12,6 +13,11 @@
 
 #include "imagescache.h"
 #include "messageformatter.h"
+
+Q_STATIC_LOGGING_CATEGORY(lcSlackText, "slaq.SlackText")
+Q_LOGGING_CATEGORY(lcSlackTextPrivate, "slaq.SlackTextPrivate")
+
+static constexpr int inlineCodeProperty = QTextFormat::UserProperty + 125;
 
 qreal alignedX(const qreal textWidth, const qreal itemWidth, int alignment)
 {
@@ -87,7 +93,7 @@ void SlackText::onImageLoaded(const QString &id)
 
         QImage img = imageCache->image(id);
         if (img.isNull()) {
-            qWarning() << "Still no image for ID:" << id;
+            qCWarning(lcSlackText) << "Still no image for ID:" << id;
             return;
         }
         const QString imgUrl = "image://emoji/"+id;
@@ -236,11 +242,12 @@ QString SlackText::preProcessText(const QString& txt) {
 void SlackText::postProcessText() {
     Q_D(SlackText);
 
-    bool _hasblockquote = false;
-    bool _hassinglequote = false;
+
+
 
     if (d->m_dirty && d->m_tp->extra.isAllocated() && d->m_tp->extra->doc) {
         d->m_modified = false;
+        m_hasInlineCode = false;
         const QPalette& palette = QGuiApplication::palette();
         bool singleQuote = false;
         QTextCursor prevCursor(d->m_tp->extra->doc);
@@ -260,7 +267,7 @@ void SlackText::postProcessText() {
             if (!prevCursor.isNull()) {
                 QTextCursor nextCursor = d->m_tp->extra->doc->find(searchQuote, prevCursor);
                 if (nextCursor.isNull() && !singleQuote) {
-                    qWarning() << "no next cursor found! Assume its will be end of the document";
+                    qCWarning(lcSlackText) << "no next cursor found! Assume its will be end of the document";
                     nextCursor = d->m_tp->extra->doc->rootFrame()->lastCursorPosition();
                 }
                 if (nextCursor.isNull()) {
@@ -282,10 +289,11 @@ void SlackText::postProcessText() {
                     //make some extra space for better visibility
                     selectedText.prepend(" ");
                     selectedText += " ";
-                    chFmt.setBackground(QBrush(palette.color(QPalette::AlternateBase)));
-                    chFmt.setForeground(QBrush(palette.color(QPalette::Text)));
+                    chFmt.setProperty(inlineCodeProperty, true);
+                    chFmt.setFontFamilies({QStringLiteral("monospace")});
+                    chFmt.clearForeground();
                     prevCursor.insertText(selectedText, chFmt);
-                    _hassinglequote = true;
+                    m_hasInlineCode = true;
                     prevCursor = nextCursor;
                 } else {
                     // Use a 1x1 QTextTable instead of a plain QTextFrame: Qt 6.12's
@@ -307,7 +315,7 @@ void SlackText::postProcessText() {
                     } else {
                         prevCursor = nextCursor;
                     }
-                    _hasblockquote = true;
+
                 }
                 d->m_tp->extra->doc->setUndoRedoEnabled(isundo);
             }
@@ -371,9 +379,7 @@ void SlackText::postProcessText() {
 
         if (d->m_modified) {
             //qDebug() << "updating";
-            if (_hassinglequote && _hasblockquote) {
-                setLineHeight(lineHeight() * 1.2);
-            }
+
             d->m_tp->extra->doc->markContentsDirty(0, d->m_tp->extra->doc->characterCount());
             d->m_lp->updateSize();
             d->m_lp->updateLayout();
@@ -609,7 +615,7 @@ void SlackText::mouseDoubleClickEvent(QMouseEvent *event)
         //        d->commitPreedit();
         //#endif
         int cursor = d->positionAt(event->position());
-        qDebug() << __PRETTY_FUNCTION__ << cursor << event->position() << event->scenePosition();
+        qCDebug(lcSlackText) << __PRETTY_FUNCTION__ << cursor << event->position() << event->scenePosition();
         d->selectWordAtPos(cursor);
         event->setAccepted(true);
         if (!d->hasPendingTripleClick()) {
@@ -647,7 +653,7 @@ void SlackTextPrivate::selectWordAtPos(int cursor)
         QTextDocumentPrivate* td_p = QTextDocumentPrivate::get(m_tp->extra->doc);
         c = td_p->previousCursorPosition(next, QTextLayout::SkipWords);
         end = td_p->nextCursorPosition(c, QTextLayout::SkipWords);
-        qDebug() << cursor << next << c << end <<m_tp->extra->doc->toPlainText();
+        qCDebug(lcSlackTextPrivate) << cursor << next << c << end <<m_tp->extra->doc->toPlainText();
     } else {
         c = m_lp->layout.previousCursorPosition(next, QTextLayout::SkipWords);
         end = m_lp->layout.nextCursorPosition(c, QTextLayout::SkipWords);
@@ -755,7 +761,7 @@ void SlackText::mouseReleaseEvent(QMouseEvent *event)
             }
             d->selectPressed = false;
             setKeepMouseGrab(false);
-            qDebug() << "activating link:" << targetLink << text() << d->m_selstart << d->m_selend;
+            qCDebug(lcSlackText) << "activating link:" << targetLink << text() << d->m_selstart << d->m_selend;
             emit linkActivated(targetLink);
             event->setAccepted(true);
             return;
@@ -871,11 +877,15 @@ QSGNode *SlackText::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *data)
 
     const qreal dy = alignedY(d->m_lp->layedOutTextRect.height() + d->m_lp->lineHeightOffset(), d->m_lp->availableHeight(), d->m_lp->vAlign) + topPadding();
 
-    QSGInternalTextNode *node = nullptr;
-    if (!oldNode)
-        node = d->m_lp->sceneGraphContext()->createInternalTextNode(d->m_lp->sceneGraphRenderContext());
-    else
-        node = static_cast<QSGInternalTextNode *>(oldNode);
+    auto *root = oldNode ? oldNode : new QSGNode;
+    if (!oldNode) {
+        root->appendChildNode(new QSGNode);
+        root->appendChildNode(d->m_lp->sceneGraphContext()->createInternalTextNode(d->m_lp->sceneGraphRenderContext()));
+    }
+    auto *backgrounds = root->firstChild();
+    while (auto *child = backgrounds->firstChild())
+        delete child;
+    auto *node = static_cast<QSGInternalTextNode *>(root->lastChild());
 
     node->setFiltering(smooth() ? QSGTexture::Linear : QSGTexture::Nearest);
     node->setTextStyle(QSGTextNode::TextStyle(d->m_lp->style));
@@ -899,6 +909,36 @@ QSGNode *SlackText::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *data)
         d->m_lp->ensureDoc();
         const int selStart = d->hasSelectedText() ? d->selectionStart() : -1;
         const int selEnd = d->hasSelectedText() ? d->selectionEnd() - 1 : -1;
+        if (m_hasInlineCode) {
+            const auto *doc = d->m_tp->extra->doc;
+            const QColor fill = color().lightnessF() > 0.5 ? QColor("#303237") : QColor("#e9ebee");
+            for (auto block = doc->begin(); block.isValid(); block = block.next()) {
+                const QPointF origin = doc->documentLayout()->blockBoundingRect(block).topLeft() + QPointF(dx, dy);
+                for (auto it = block.begin(); !it.atEnd(); ++it) {
+                    const auto run = it.fragment();
+                    if (!run.charFormat().boolProperty(inlineCodeProperty))
+                        continue;
+                    const int start = run.position() - block.position();
+                    const int end = start + run.length();
+                    const auto *layout = block.layout();
+                    for (int i = 0; i < layout->lineCount(); ++i) {
+                        const auto line = layout->lineAt(i);
+                        const int first = qMax(start, line.textStart());
+                        const int last = qMin(end, line.textStart() + line.textLength());
+                        if (first >= last)
+                            continue;
+                        const qreal x1 = line.cursorToX(first), x2 = line.cursorToX(last);
+                        QRectF rect(qMin(x1, x2), line.y() - 2, qAbs(x2 - x1), line.height() + 4);
+                        auto *pill = d->m_lp->sceneGraphContext()->createInternalRectangleNode();
+                        pill->setRect(rect.translated(origin));
+                        pill->setColor(fill);
+                        pill->setRadius(4);
+                        pill->update();
+                        backgrounds->appendChildNode(pill);
+                    }
+                }
+            }
+        }
         node->addTextDocument(QPointF(dx, dy), d->m_tp->extra->doc, &recycleBin, selStart, selEnd);
     }
 
@@ -910,7 +950,7 @@ QSGNode *SlackText::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *data)
 
     node->discardUnusedNodes(&recycleBin);
 
-    return node;
+    return root;
 }
 
 void SlackText::deselect()
@@ -1175,7 +1215,7 @@ void SlackTextPrivate::setSelection(int start, int length)
     Q_Q(SlackText);
 
     if (start < 0 || start > m_tp->extra->doc->toPlainText().length()) {
-        qWarning("SlackTextPrivate::setSelection: Invalid start position");
+        qCWarning(lcSlackTextPrivate, "SlackTextPrivate::setSelection: Invalid start position");
         return;
     }
 

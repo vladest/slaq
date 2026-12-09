@@ -1,8 +1,11 @@
+#include <QLoggingCategory>
 #include "slackstream.h"
 #include "slacksecurity.h"
 #include <QThread>
 #include <QJsonDocument>
 #include <QJsonObject>
+
+Q_STATIC_LOGGING_CATEGORY(lcSlackStream, "slaq.SlackStream")
 
 SlackStream::SlackStream(QObject *parent) :
     QObject(parent), m_isConnected(false), m_lastMessageId(0)
@@ -30,10 +33,10 @@ SlackStream::~SlackStream()
 void SlackStream::listen(const QUrl& url, const QString &sessionCookie)
 {
     if (!SlackSecurity::isAllowedWebSocketUrl(url)) {
-        qWarning() << "Refusing to open WebSocket to untrusted URL:" << url.scheme() << url.host();
+        qCWarning(lcSlackStream) << "Refusing to open WebSocket to untrusted URL:" << url.scheme() << url.host();
         return;
     }
-    qDebug() << "Connect socket" << url.toString(QUrl::RemoveQuery) << QThread::currentThread();
+    qCDebug(lcSlackStream) << "Connect socket" << url.toString(QUrl::RemoveQuery) << QThread::currentThread();
     if (sessionCookie.isEmpty()) {
         webSocket->open(url);
     } else {
@@ -60,7 +63,7 @@ void SlackStream::checkConnection()
 
 void SlackStream::handleListerStart()
 {
-    qWarning() << "Socket connected";
+    qCWarning(lcSlackStream) << "Socket connected";
     m_isConnected = true;
     emit connected();
     checkTimer->start(15000);
@@ -68,7 +71,7 @@ void SlackStream::handleListerStart()
 
 void SlackStream::handleListerEnd()
 {
-    qDebug() << "Socket disconnected";
+    qCDebug(lcSlackStream) << "Socket disconnected";
     checkTimer->stop();
     m_isConnected = false;
     m_lastMessageId = 0;
@@ -84,7 +87,7 @@ void SlackStream::handleMessage(const QString& message)
     QJsonParseError error;
     QJsonDocument document = QJsonDocument::fromJson(message.toUtf8(), &error);
     if (error.error != QJsonParseError::NoError) {
-        qDebug() << "Failed to parse message" << message;
+        qCDebug(lcSlackStream) << "Failed to parse message" << message;
         return;
     }
 

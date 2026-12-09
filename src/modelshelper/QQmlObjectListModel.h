@@ -1,6 +1,7 @@
 #ifndef QQMLOBJECTLISTMODEL_H
 #define QQMLOBJECTLISTMODEL_H
 
+#include <QLoggingCategory>
 #include <QAbstractListModel>
 #include <QByteArray>
 #include <QChar>
@@ -15,6 +16,8 @@
 #include <QStringBuilder>
 #include <QVariant>
 #include <QVector>
+
+Q_DECLARE_LOGGING_CATEGORY(lcQQmlObjectListModel)
 
 template<typename T> QList<T> qListFromVariant (const QVariantList & list) {
     QList<T> ret;
@@ -112,7 +115,7 @@ public:
             }
             else {
                 static const QByteArray CLASS_NAME = (QByteArrayLiteral ("QQmlObjectListModel<") % m_metaObj.className () % '>');
-                qWarning () << "Can't have" << propName << "as a role name in" << qPrintable (CLASS_NAME);
+                qCWarning(lcQQmlObjectListModel) << "Can't have" << propName << "as a role name in" << qPrintable (CLASS_NAME);
             }
         }
     }

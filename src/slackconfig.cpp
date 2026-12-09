@@ -1,3 +1,4 @@
+#include <QLoggingCategory>
 #include <QDebug>
 #include <QDir>
 #include <QMutexLocker>
@@ -7,6 +8,8 @@
 #include "slacksecurity.h"
 #include "teaminfo.h"
 #include "imagescache.h"
+
+Q_STATIC_LOGGING_CATEGORY(lcSlackConfig, "slaq.SlackConfig")
 
 SlackConfig::SlackConfig(QObject *parent) :
     QObject(parent), m_settings(this), m_currentUserId()
@@ -86,7 +89,7 @@ void SlackConfig::loadTeamInfo(TeamInfo &teamInfo)
 void SlackConfig::saveTeamInfo(const TeamInfo &teamInfo)
 {
     if (teamInfo.teamId().isEmpty()) {
-        qWarning() << "team id EMPTY!!!!!";
+        qCWarning(lcSlackConfig) << "team id EMPTY!!!!!";
         return;
     }
     const QStringList lastUsed = ImagesCache::instance()->getLastUsedEmojisList(teamInfo.teamId());

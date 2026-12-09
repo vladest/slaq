@@ -7,14 +7,14 @@ AbstractButton {
     property bool active: false
     property string tooltipText: ""
     property bool circular: false
-    property int iconSize: 15
+    property int iconSize: 16
     property bool boldLabel: false
     property bool italicLabel: false
     property bool underlineLabel: false
     property bool strikeoutLabel: false
     property color customTextColor: "transparent"
 
-    implicitWidth: circular ? 28 : 28
+    implicitWidth: 28
     implicitHeight: 28
     padding: 0
     hoverEnabled: true
@@ -29,7 +29,7 @@ AbstractButton {
     }
 
     background: Rectangle {
-        radius: control.circular ? width / 2 : 5
+        radius: 4
         color: {
             if (!control.enabled) {
                 return "transparent"

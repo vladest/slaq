@@ -1,3 +1,4 @@
+#include <QLoggingCategory>
 #include <QUrl>
 #include <QUrlQuery>
 #include <QDebug>
@@ -18,6 +19,8 @@
 #include "debugblock.h"
 
 #include "MessagesModel.h"
+
+Q_STATIC_LOGGING_CATEGORY(lcSlackTeamClient, "slaq.SlackTeamClient")
 
 const QMap<QString, QString> SlackTeamClient::kSlackErrors = {
     //TODO: add more errors
@@ -54,7 +57,7 @@ const QMap<QString, QString> SlackTeamClient::kSlackErrors = {
 SlackTeamClient::SlackTeamClient(QObject *spawner, const QString &teamId, const QString &accessToken, const QString &sessionCookie, QObject *parent) :
     QObject(parent), activeWindow("init"), m_networkAccessible(true), m_spawner(spawner)
 {
-    DEBUG_BLOCK;
+    DEBUG_BLOCK(lcSlackTeamClient);
     QQmlEngine::setObjectOwnership(&m_teamInfo, QQmlEngine::CppOwnership);
     m_teamInfo.setTeamId(teamId);
     config = SlackConfig::instance();
@@ -71,7 +74,7 @@ SlackTeamClient::SlackTeamClient(QObject *spawner, const QString &teamId, const 
     setState(ClientStates::DISCONNECTED);
     m_presenceRequestTimer.setSingleShot(true);
     connect(&m_presenceRequestTimer, &QTimer::timeout, this, &SlackTeamClient::doPresenceRequest);
-    qDebug() << "client ctor finished" << m_teamInfo.teamId() << m_teamInfo.name();
+    qCDebug(lcSlackTeamClient) << "client ctor finished" << m_teamInfo.teamId() << m_teamInfo.name();
 }
 
 SlackTeamClient::~SlackTeamClient() {
@@ -129,7 +132,7 @@ void SlackTeamClient::startConnections()
 
 void SlackTeamClient::setActiveWindow(const QString& windowId)
 {
-    DEBUG_BLOCK
+    DEBUG_BLOCK(lcSlackTeamClient)
 
     if (windowId == activeWindow) {
         return;
@@ -168,9 +171,9 @@ Chat *SlackTeamClient::getChannel(const QString &channelId)
 
 void SlackTeamClient::handleNetworkReachabilityChanged(QNetworkInformation::Reachability reachability)
 {
-    DEBUG_BLOCK
+    DEBUG_BLOCK(lcSlackTeamClient)
 
-    qDebug() << "Network reachability changed" << reachability;
+    qCDebug(lcSlackTeamClient) << "Network reachability changed" << reachability;
     m_networkAccessible = (reachability != QNetworkInformation::Reachability::Disconnected);
 
     if (m_networkAccessible) {
@@ -183,13 +186,13 @@ void SlackTeamClient::handleNetworkReachabilityChanged(QNetworkInformation::Reac
 
 void SlackTeamClient::reconnectClient()
 {
-    DEBUG_BLOCK;
+    DEBUG_BLOCK(lcSlackTeamClient);
 
     if (m_state != ClientStates::DISCONNECTED) {
         return;
     }
 
-    qDebug() << "Reconnecting";
+    qCDebug(lcSlackTeamClient) << "Reconnecting";
     setState(ClientStates::RECONNECTING);
     emit reconnecting(m_teamInfo.teamId());
     startClient();
@@ -199,19 +202,28 @@ void SlackTeamClient::reconnectClient()
 
 void SlackTeamClient::handleStreamStart()
 {
-    DEBUG_BLOCK
+    DEBUG_BLOCK(lcSlackTeamClient)
 
-    qDebug() << "Stream started";
+    qCDebug(lcSlackTeamClient) << "Stream started";
     setState(ClientStates::CONNECTED);
     if (m_status == INITED) {
         requestClientCounts();
+        requestUsersList({}, true);
     }
     emit connected(m_teamInfo.teamId());
 }
 
 void SlackTeamClient::handleStreamEnd(){
-    DEBUG_BLOCK
-    qDebug() << "Stream ended";
+    DEBUG_BLOCK(lcSlackTeamClient)
+    ++m_huddleGeneration;
+    m_huddleEventTimes.clear();
+    m_pendingHuddles.clear();
+    {
+        QMutexLocker lock(&m_huddleMutex);
+        m_huddles.clear();
+    }
+    emit huddlesChanged(m_teamInfo.teamId());
+    qCDebug(lcSlackTeamClient) << "Stream ended";
     setState(ClientStates::DISCONNECTED);
     emit reconnecting(m_teamInfo.teamId());
     reconnectTimer->setSingleShot(true);
@@ -220,7 +232,7 @@ void SlackTeamClient::handleStreamEnd(){
 
 void SlackTeamClient::handleStreamMessage(const QJsonObject& message)
 {
-    DEBUG_BLOCK
+    DEBUG_BLOCK(lcSlackTeamClient)
 
     const QString& type = message.value(QStringLiteral("type")).toString();
 
@@ -231,6 +243,16 @@ void SlackTeamClient::handleStreamMessage(const QJsonObject& message)
 
     if (type == QStringLiteral("message")) {
         parseMessageUpdate(message);
+    } else if (type == "sh_room_join" || type == "sh_room_leave" || type == "sh_room_update"
+               || type == "sh_room_start" || type == "ended_huddle_update") {
+        const auto huddle = message.value("huddle").toObject();
+        auto room = message.value("room").toObject();
+        if (type == "ended_huddle_update") {
+            room = huddle;
+            room.insert("has_ended", true);
+        }
+        applyHuddle(room,
+                    huddle.value("channel_id").toString(), message.value("event_ts").toString());
     } else if (type == QStringLiteral("group_marked") ||
                type == QStringLiteral("channel_marked") ||
                type == QStringLiteral("im_marked") ||
@@ -246,12 +268,12 @@ void SlackTeamClient::handleStreamMessage(const QJsonObject& message)
         const QString& channelId = chan.isString() ? chan.toString() : chan.toObject().value("id").toString();
         ChatsModel* _chatsModel = m_teamInfo.chats();
         if (_chatsModel == nullptr) {
-            qWarning() << "Chats model not yet allocated";
+            qCWarning(lcSlackTeamClient) << "Chats model not yet allocated";
             return;
         }
         Chat* _chat = _chatsModel->chat(channelId);
         if (_chat == nullptr) {
-            qWarning() << __PRETTY_FUNCTION__ << "Chat for channel ID" << channelId << "not found";
+            qCWarning(lcSlackTeamClient) << __PRETTY_FUNCTION__ << "Chat for channel ID" << channelId << "not found";
             return;
         }
         //consider chat is opened
@@ -274,8 +296,10 @@ void SlackTeamClient::handleStreamMessage(const QJsonObject& message)
                         message.value(QStringLiteral("channel")).toString(),
                         userName(message.value(QStringLiteral("user")).toString()));
     } else if (type == QStringLiteral("user_interaction_changed") ||
-               type == QStringLiteral("clear_megaphone_notification")) {
-        // Slack UI education and badge state.
+               type == QStringLiteral("clear_megaphone_notification") ||
+               type == "clear_mention_notification" || type == "huddle_invite_cancel" ||
+               (type == "channel_updated" && message.value("updates").toObject().contains("properties"))) {
+        // Slack UI acknowledgements and channel tab metadata.
         return;
     } else if (type == QStringLiteral("star_added") || type == QStringLiteral("star_removed")) {
         if (message.value(QStringLiteral("user")).toString() == m_teamInfo.selfId())
@@ -283,7 +307,9 @@ void SlackTeamClient::handleStreamMessage(const QJsonObject& message)
                                   type == QStringLiteral("star_added"));
     } else if (type == QStringLiteral("subteam_created") || type == QStringLiteral("subteam_updated")) {
         requestUserGroups();
-    } else if (type == QStringLiteral("user_change")) {
+    } else if (type == QStringLiteral("user_change") || type == "user_huddle_changed") {
+        if (type == "user_huddle_changed")
+            discoverHuddle(message.value("user").toObject().value("profile").toObject());
         QPointer<SlackTeamClient> self(this);
         QMetaObject::invokeMethod(qApp, [self, message] {
             if (self && self->m_teamInfo.users() != nullptr) {
@@ -299,7 +325,7 @@ void SlackTeamClient::handleStreamMessage(const QJsonObject& message)
         }, Qt::QueuedConnection);
     } else if (type == QStringLiteral("member_joined_channel")) {
         QStringList _members(message.value(QStringLiteral("user")).toString());
-        qDebug() << "user joined to channel" << _members;
+        qCDebug(lcSlackTeamClient) << "user joined to channel" << _members;
         emit conversationMembersChanged(message.value(QStringLiteral("channel")).toString(),
                                         _members, true);
     } else if (type == QStringLiteral("pong")) {
@@ -348,14 +374,92 @@ void SlackTeamClient::handleStreamMessage(const QJsonObject& message)
                || type == QStringLiteral("thread_unsubscribed")) {
         // Thread subscription/read state acknowledgements; no separate UI state needed
     } else {
-        qDebug() << "Unhandled message";
-        qDebug().noquote() << QJsonDocument(message).toJson();
+        qCDebug(lcSlackTeamClient) << "Unhandled event:" << type;
     }
+}
+
+QVariantList SlackTeamClient::activeHuddles() const
+{
+    QMutexLocker lock(&m_huddleMutex);
+    QVariantList result;
+    for (const auto &room : m_huddles)
+        result.append(room);
+    return result;
+}
+
+void SlackTeamClient::discoverHuddle(const QJsonObject &profile)
+{
+    const QString id = profile.value("huddle_state_call_id").toString();
+    if (profile.value("huddle_state") != "in_a_huddle" || id.isEmpty()
+        || m_huddleEventTimes.contains(id) || m_pendingHuddles.contains(id) || m_huddles.contains(id))
+        return;
+    m_pendingHuddles.insert(id);
+    const int generation = m_huddleGeneration;
+    auto *reply = executePost("huddles.get", QMap<QString, QString>{{"huddle_id", id}});
+    connect(reply, &QNetworkReply::finished, this, [this, reply, generation, id] {
+        reply->deleteLater();
+        if (generation != m_huddleGeneration)
+            return;
+        m_pendingHuddles.remove(id);
+        if (m_huddleEventTimes.contains(id))
+            return; // A newer stream snapshot arrived while the lookup was pending.
+        const auto data = QJsonDocument::fromJson(reply->readAll()).object();
+        const auto room = data.value("huddle").toObject();
+        if (data.value("ok").toBool() && room.value("id").toString() == id)
+            applyHuddle(room, {}, {});
+    });
+}
+
+void SlackTeamClient::applyHuddle(const QJsonObject &room, const QString &eventChannel, const QString &timestamp)
+{
+    const QString id = room.value("id").toString();
+    if (id.isEmpty() || room.value("call_family").toString("huddle") != "huddle")
+        return;
+    if (!timestamp.isEmpty()) {
+        if (timestamp <= m_huddleEventTimes.value(id))
+            return;
+        m_huddleEventTimes.insert(id, timestamp);
+    }
+    {
+        QMutexLocker lock(&m_huddleMutex);
+        if (room.value("has_ended").toBool() || room.value("date_end").toInteger() > 0) {
+            if (!m_huddles.remove(id))
+                return;
+        } else {
+            const auto previous = m_huddles.value(id);
+            auto entry = previous;
+            entry.insert("id", id);
+            const auto channels = room.value("channels").toArray();
+            QString channel = eventChannel;
+            if (channel.isEmpty() && !channels.isEmpty())
+                channel = channels.first().toString();
+            if (!channel.isEmpty())
+                entry.insert("channel", channel);
+            for (const auto &key : {"name", "date_start", "created_by"})
+                if (room.contains(key))
+                    entry.insert(key, room.value(key).toVariant());
+            if (room.value("participants").isArray()) {
+                QStringList ids;
+                for (const auto &user : room.value("participants").toArray())
+                    if (!user.toString().isEmpty() && !ids.contains(user.toString()))
+                        ids.append(user.toString());
+                entry.insert("participants", ids);
+            }
+            // Construct the browser link only from a Slack workspace and conversation ID.
+            static const QRegularExpression channelPattern(QStringLiteral("^[CDG][A-Z0-9]+$"));
+            if (channelPattern.match(channel).hasMatch())
+                entry.insert("link", QStringLiteral("https://app.slack.com/huddle/%1/%2").arg(m_teamInfo.teamId(), channel));
+            if (previous == entry)
+                return;
+            m_huddles.insert(id, entry);
+        }
+    }
+    emit huddlesChanged(m_teamInfo.teamId());
 }
 
 void SlackTeamClient::parseBadgeCountsUpdate(const QJsonObject &message)
 {
-    DEBUG_BLOCK;
+    DEBUG_BLOCK(lcSlackTeamClient);
 
     int unreadActivity = 0;
     int unreadMentions = 0;
@@ -389,7 +493,7 @@ void SlackTeamClient::parseBadgeCountsUpdate(const QJsonObject &message)
     }
 
     if (unreadActivity > 0 || unreadMentions > 0) {
-        qDebug() << "Badge counts updated for" << m_teamInfo.teamId()
+        qCDebug(lcSlackTeamClient) << "Badge counts updated for" << m_teamInfo.teamId()
                  << "activity:" << unreadActivity << "mentions:" << unreadMentions;
     }
 
@@ -398,7 +502,7 @@ void SlackTeamClient::parseBadgeCountsUpdate(const QJsonObject &message)
 
 void SlackTeamClient::parseActivityUpdate(const QJsonObject &message)
 {
-    DEBUG_BLOCK;
+    DEBUG_BLOCK(lcSlackTeamClient);
 
     const QJsonObject entry = message.value(QStringLiteral("entry")).toObject();
     if (entry.isEmpty()) {
@@ -441,7 +545,7 @@ void SlackTeamClient::parseActivityUpdate(const QJsonObject &message)
 
 void SlackTeamClient::parseThreadStateUpdate(const QJsonObject &message)
 {
-    DEBUG_BLOCK;
+    DEBUG_BLOCK(lcSlackTeamClient);
 
     const QJsonObject unreadByChannel = message.value(QStringLiteral("unread_count_by_channel")).toObject();
     const QJsonObject mentionByChannel = message.value(QStringLiteral("mention_count_by_channel")).toObject();
@@ -499,17 +603,17 @@ void SlackTeamClient::parseThreadStateUpdate(const QJsonObject &message)
 
 void SlackTeamClient::parseChannelMarkUpdate(const QJsonObject& message)
 {
-    DEBUG_BLOCK;
+    DEBUG_BLOCK(lcSlackTeamClient);
     //qDebug().noquote() << "channel mark updated" << QJsonDocument(message).toJson();
     const QString& channelId = message.value(QStringLiteral("channel")).toString();
     ChatsModel* _chatsModel = m_teamInfo.chats();
     if (_chatsModel == nullptr) {
-        qWarning() << "Chats model not yet allocated";
+        qCWarning(lcSlackTeamClient) << "Chats model not yet allocated";
         return;
     }
     Chat* chat = _chatsModel->chat(channelId);
     if (chat == nullptr) {
-        qWarning() << __PRETTY_FUNCTION__ << "Chat for channel ID" << channelId << "not found";
+        qCWarning(lcSlackTeamClient) << __PRETTY_FUNCTION__ << "Chat for channel ID" << channelId << "not found";
         return;
     }
     const int unreadCountDisplay = message.value(QStringLiteral("unread_count_display")).toInt(0);
@@ -525,7 +629,7 @@ void SlackTeamClient::parseChannelMarkUpdate(const QJsonObject& message)
         const bool tsChanged = !lastReadTs.isEmpty() && lastReadTs != chatPtr->lastReadTs();
         if (unreadCount != chatPtr->unreadCount || unreadCountDisplay != chatPtr->unreadCountDisplay
                 || hasUnreads != chatPtr->hasUnreads || tsChanged) {
-            qDebug() << __PRETTY_FUNCTION__ << "unread counter" << unreadCountDisplay;
+            qCDebug(lcSlackTeamClient) << __PRETTY_FUNCTION__ << "unread counter" << unreadCountDisplay;
             chatPtr->unreadCount = unreadCount;
             chatPtr->unreadCountDisplay = unreadCountDisplay;
             chatPtr->unreadCountPersonal = hasUnreads ? qMin(chatPtr->unreadCountPersonal, unreadCountDisplay) : 0;
@@ -543,7 +647,7 @@ void SlackTeamClient::parseChannelMarkUpdate(const QJsonObject& message)
 //"{\"dnd_suppressed\":true,\"text\":\"... has snoozed notifications. Send one anyway? <slack-action:\\/\\/BSLACKBOT\\/dnd-override\\/420349555508\\/1534958531000100\\/359371993316\\/1534958531.000900|Send notification>\\u200b\",\"username\":\"slackbot\",\"is_ephemeral\":true,\"user\":\"USLACKBOT\",\"type\":\"message\",\"subtype\":\"bot_message\",\"ts\":\"1534958531.000900\",\"channel\":\"DCCA9GBEY\",\"event_ts\":\"1534958531.000200\"}"
 void SlackTeamClient::parseMessageUpdate(const QJsonObject& message)
 {
-    DEBUG_BLOCK;
+    DEBUG_BLOCK(lcSlackTeamClient);
     const QString& subtype = message.value(QStringLiteral("subtype")).toString();
     const QJsonValue& submessage = message.value(QStringLiteral("message"));
     //channel id missed in sub messages
@@ -581,7 +685,7 @@ void SlackTeamClient::parseMessageUpdate(const QJsonObject& message)
 
 void SlackTeamClient::parseReactionUpdate(const QJsonObject &message)
 {
-    DEBUG_BLOCK;
+    DEBUG_BLOCK(lcSlackTeamClient);
 
     //"{\"type\":\"reaction_added\",\"user\":\"U4NH7TD8D\",\"item\":{\"type\":\"message\",\"channel\":\"C09PZTN5S\",\"ts\":\"1525437188.000435\"},\"reaction\":\"slightly_smiling_face\",\"item_user\":\"U3ZC1RYJG\",\"event_ts\":\"1525437431.000236\",\"ts\":\"1525437431.000236\"}"
     //"{\"type\":\"reaction_removed\",\"user\":\"U4NH7TD8D\",\"item\":{\"type\":\"message\",\"channel\":\"C0CK10FA9\",\"ts\":\"1526478339.000316\"},\"reaction\":\"+1\",\"item_user\":\"U1WTHK18E\",\"event_ts\":\"1526736040.000047\",\"ts\":\"1526736040.000047\"}"
@@ -602,21 +706,21 @@ void SlackTeamClient::parseReactionUpdate(const QJsonObject &message)
         }
         ChatsModel* _chatsModel = self->m_teamInfo.chats();
         if (_chatsModel == nullptr) {
-            qWarning() << "parseReactionUpdate: no chats model";
+            qCWarning(lcSlackTeamClient) << "parseReactionUpdate: no chats model";
             return;
         }
         MessageListModel* _messagesModel = _chatsModel->messages(channelid);
         if (_messagesModel == nullptr) {
-            qWarning() << "No messages for channel id:" << channelid;
+            qCWarning(lcSlackTeamClient) << "No messages for channel id:" << channelid;
             return;
         }
         Message* m = _messagesModel->message(::slackTsToInternalTs(ts));
         if (m == nullptr) {
-            qWarning() << "message not found for ts" << ts;
+            qCWarning(lcSlackTeamClient) << "message not found for ts" << ts;
             return;
         }
 
-        qDebug() << "found message at" << ts << "with reactions" << m->reactions.size();
+        qCDebug(lcSlackTeamClient) << "found message at" << ts << "with reactions" << m->reactions.size();
         Reaction* r = nullptr;
         for (int i = 0; i < m->reactions.size(); i++) {
             Reaction* rea = static_cast<Reaction*>(m->reactions.at(i));
@@ -638,7 +742,7 @@ void SlackTeamClient::parseReactionUpdate(const QJsonObject &message)
             }
         } else if (type == QLatin1String("reaction_removed")) {
             if (r == nullptr) {
-                qWarning() << "reaction" << reaction << "not found for message on channel" << channelid << "time" << ts;
+                qCWarning(lcSlackTeamClient) << "reaction" << reaction << "not found for message on channel" << channelid << "time" << ts;
                 return;
             }
             r->m_userIds.removeOne(userid);
@@ -650,7 +754,7 @@ void SlackTeamClient::parseReactionUpdate(const QJsonObject &message)
 void SlackTeamClient::parseUserDndChange(const QJsonObject& message) {
     QStringList _userIds;
 
-    qDebug().noquote() << "dnd message" << QJsonDocument(message).toJson();
+    qCDebug(lcSlackTeamClient).noquote() << "dnd message" << QJsonDocument(message).toJson();
     _userIds << message.value(QStringLiteral("user")).toString();
 
     const QJsonObject& dndStatus = message.value(QStringLiteral("dnd_status")).toObject();
@@ -670,7 +774,7 @@ void SlackTeamClient::parseUserDndChange(const QJsonObject& message) {
 
 void SlackTeamClient::parsePresenceChange(const QJsonObject& message, bool force)
 {
-    DEBUG_BLOCK;
+    DEBUG_BLOCK(lcSlackTeamClient);
 
     //qDebug().noquote() << QJsonDocument(message).toJson() << force;
 
@@ -698,7 +802,7 @@ void SlackTeamClient::parsePresenceChange(const QJsonObject& message, bool force
 
 void SlackTeamClient::parseNotification(const QJsonObject& message)
 {
-    DEBUG_BLOCK
+    DEBUG_BLOCK(lcSlackTeamClient)
 
     QString channel = message.value(QStringLiteral("subtitle")).toString();
     QString content = message.value(QStringLiteral("content")).toString();
@@ -719,7 +823,7 @@ void SlackTeamClient::parseNotification(const QJsonObject& message)
 
 bool SlackTeamClient::isOk(const QNetworkReply *reply)
 {
-    DEBUG_BLOCK
+    DEBUG_BLOCK(lcSlackTeamClient)
 
     if (!reply) {
         return false;
@@ -730,22 +834,22 @@ bool SlackTeamClient::isOk(const QNetworkReply *reply)
         return true;
     } else {
         if (statusCode == 429) {
-            qDebug() << "too many requests";
+            qCDebug(lcSlackTeamClient) << "too many requests";
             for (const QByteArray &h : reply->rawHeaderList()) {
-                qDebug() << h << reply->rawHeader(h);
+                qCDebug(lcSlackTeamClient) << h << reply->rawHeader(h);
             }
         }
-        qDebug() << statusCode << reply->errorString() << reply;
+        qCDebug(lcSlackTeamClient) << statusCode << reply->errorString() << reply;
         return false;
     }
 }
 
 bool SlackTeamClient::isError(QJsonObject &data)
 {
-    DEBUG_BLOCK
+    DEBUG_BLOCK(lcSlackTeamClient)
 
     if (data.isEmpty()) {
-        qWarning() << "No data received";
+        qCWarning(lcSlackTeamClient) << "No data received";
         return true;
     }
 
@@ -755,7 +859,7 @@ bool SlackTeamClient::isError(QJsonObject &data)
         return false;
     }
 
-    qDebug() << "error" << data;
+    qCDebug(lcSlackTeamClient) << "error" << data;
     data["domain"] = "Slack error";
     const QString& sl_err = data.value("error").toString();
     data["error_str"] = kSlackErrors.value(sl_err);
@@ -768,11 +872,11 @@ bool SlackTeamClient::isError(QJsonObject &data)
 
 QJsonObject SlackTeamClient::getResult(QNetworkReply *reply)
 {
-    DEBUG_BLOCK;
+    DEBUG_BLOCK(lcSlackTeamClient);
 
     QJsonObject errorJson;
     if (!isOk(reply)) {
-        qWarning() << "network error";
+        qCWarning(lcSlackTeamClient) << "network error";
         errorJson["ok"] = false;
         errorJson["domain"] = "Network error";
         errorJson["error_str"] = reply->errorString() +
@@ -785,7 +889,7 @@ QJsonObject SlackTeamClient::getResult(QNetworkReply *reply)
     const QByteArray& baData = reply->readAll();
 
     if (baData.isEmpty()) {
-        qWarning() << "No data returned";
+        qCWarning(lcSlackTeamClient) << "No data returned";
         return QJsonObject();
     }
     QJsonDocument document = QJsonDocument::fromJson(baData, &error);
@@ -804,7 +908,7 @@ void SlackTeamClient::applyAuthHeaders(QNetworkRequest &request) const
 
 QNetworkReply *SlackTeamClient::executeGet(const QString& method, const QMap<QString, QString>& params, const QVariant& attribute)
 {
-    DEBUG_BLOCK
+    DEBUG_BLOCK(lcSlackTeamClient)
 
     QUrlQuery query;
 
@@ -828,7 +932,7 @@ QNetworkReply *SlackTeamClient::executeGet(const QString& method, const QMap<QSt
 
 QNetworkReply *SlackTeamClient::executePost(const QString& method, const QByteArray &data)
 {
-    DEBUG_BLOCK
+    DEBUG_BLOCK(lcSlackTeamClient)
 
     QUrl url(QStringLiteral("https://slack.com/api/") + method);
     QNetworkRequest request(url);
@@ -841,7 +945,7 @@ QNetworkReply *SlackTeamClient::executePost(const QString& method, const QByteAr
 
 QNetworkReply *SlackTeamClient::executePost(const QString& method, const QMap<QString, QString> &data)
 {
-    DEBUG_BLOCK
+    DEBUG_BLOCK(lcSlackTeamClient)
 
     QUrlQuery query;
 
@@ -867,7 +971,7 @@ QNetworkReply *SlackTeamClient::executePost(const QString& method, const QMap<QS
 QNetworkReply *SlackTeamClient::executePostWithFile(const QString& method, const QMap<QString, QString> &formdata,
                                                     QFile *file, const QString& fileFormData)
 {
-    DEBUG_BLOCK;
+    DEBUG_BLOCK(lcSlackTeamClient);
 
     QHttpMultiPart *dataParts = new QHttpMultiPart(QHttpMultiPart::FormDataType);
 
@@ -917,7 +1021,7 @@ QNetworkReply *SlackTeamClient::executePostWithFile(const QString& method, const
     QNetworkRequest request(url);
     applyAuthHeaders(request);
 
-    qDebug() << "POST" << url << dataParts;
+    qCDebug(lcSlackTeamClient) << "POST" << url << dataParts;
 
     QNetworkReply *reply = networkAccessManager->post(request, dataParts);
     connect(reply, &QNetworkReply::finished, dataParts, &QObject::deleteLater);
@@ -927,16 +1031,16 @@ QNetworkReply *SlackTeamClient::executePostWithFile(const QString& method, const
 
 void SlackTeamClient::testLogin()
 {
-    DEBUG_BLOCK
+    DEBUG_BLOCK(lcSlackTeamClient)
 
     if (!m_networkAccessible) {
-        qDebug() << "Login failed no network";
+        qCDebug(lcSlackTeamClient) << "Login failed no network";
         emit testConnectionFail(m_teamInfo.teamId());
         return;
     }
 
     if (m_teamInfo.teamToken().isEmpty()) {
-        qDebug() << "Got empty token";
+        qCDebug(lcSlackTeamClient) << "Got empty token";
         emit testLoginFail(m_teamInfo.teamId());
         return;
     }
@@ -950,7 +1054,7 @@ void SlackTeamClient::testLogin()
     }
 
     if (m_state == CONNECTED && config->hasUserInfo()) {
-        qDebug() << "Already logged in";
+        qCDebug(lcSlackTeamClient) << "Already logged in";
         handleTestLoginReply();
     } else {
         QNetworkReply *reply = executeGet("auth.test");
@@ -960,7 +1064,7 @@ void SlackTeamClient::testLogin()
 
 void SlackTeamClient::handleTestLoginReply()
 {
-    DEBUG_BLOCK
+    DEBUG_BLOCK(lcSlackTeamClient)
 
     QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender());
     if (reply != nullptr) {
@@ -968,7 +1072,7 @@ void SlackTeamClient::handleTestLoginReply()
         reply->deleteLater();
 
         if (isError(data)) {
-            qWarning() << "Test login failed";
+            qCWarning(lcSlackTeamClient) << "Test login failed";
             m_status = LOGINFAILED;
             emit testLoginFail(m_teamInfo.teamId());
             return;
@@ -978,7 +1082,7 @@ void SlackTeamClient::handleTestLoginReply()
         QString teamId = data.value(QStringLiteral("team_id")).toString();
         QString userId = data.value(QStringLiteral("user_id")).toString();
         QString teamName = data.value(QStringLiteral("team")).toString();
-        qDebug() << "Login success" << userId << teamId << teamName;
+        qCDebug(lcSlackTeamClient) << "Login success" << userId << teamId << teamName;
 
         config->setUserInfo(userId, teamId, teamName);
     }
@@ -994,7 +1098,7 @@ void SlackTeamClient::handleTestLoginReply()
 
 void SlackTeamClient::requestSharedFiles(int page, const QString& channelId, const QString& userId)
 {
-    DEBUG_BLOCK;
+    DEBUG_BLOCK(lcSlackTeamClient);
 
     QMap<QString, QString> params;
     if (!channelId.isEmpty()) {
@@ -1012,7 +1116,7 @@ void SlackTeamClient::requestSharedFiles(int page, const QString& channelId, con
 
 void SlackTeamClient::requestSharedFileInfo(const QString &fileId)
 {
-    DEBUG_BLOCK;
+    DEBUG_BLOCK(lcSlackTeamClient);
 
     QMap<QString, QString> params;
     params.insert(QStringLiteral("file"), fileId);
@@ -1023,7 +1127,7 @@ void SlackTeamClient::requestSharedFileInfo(const QString &fileId)
 
 void SlackTeamClient::handleTeamFilesReply()
 {
-    DEBUG_BLOCK;
+    DEBUG_BLOCK(lcSlackTeamClient);
 
     QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender());
     QJsonObject data = getResult(reply);
@@ -1063,13 +1167,13 @@ void SlackTeamClient::handleTeamFilesReply()
             _list.append(fileshare);
         }
     }
-    qDebug() << "file shares for team:" << _list.size() << _page << _pages << _total;
+    qCDebug(lcSlackTeamClient) << "file shares for team:" << _list.size() << _page << _pages << _total;
     emit fileSharesReceived(_list, _total, _page, _pages);
 }
 
 void SlackTeamClient::searchMessages(const QString &searchString, int page)
 {
-    DEBUG_BLOCK;
+    DEBUG_BLOCK(lcSlackTeamClient);
 
     QMap<QString, QString> params;
     params.insert(QStringLiteral("query"), searchString);
@@ -1084,7 +1188,7 @@ void SlackTeamClient::searchMessages(const QString &searchString, int page)
 
 void SlackTeamClient::handleSearchMessagesReply()
 {
-    DEBUG_BLOCK;
+    DEBUG_BLOCK(lcSlackTeamClient);
 
     QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender());
     QJsonObject data = getResult(reply);
@@ -1107,9 +1211,9 @@ void SlackTeamClient::handleSearchMessagesReply()
 
 void SlackTeamClient::startClient()
 {
-    DEBUG_BLOCK
+    DEBUG_BLOCK(lcSlackTeamClient)
 
-    qDebug() << "Start init" << QThread::currentThread();
+    qCDebug(lcSlackTeamClient) << "Start init" << QThread::currentThread();
     QMap<QString, QString> params;
     params.insert(QStringLiteral("batch_presence_aware"), QStringLiteral("1"));
     params.insert(QStringLiteral("presence_sub"), QStringLiteral("true"));
@@ -1119,7 +1223,7 @@ void SlackTeamClient::startClient()
 
 void SlackTeamClient::handleStartReply()
 {
-    DEBUG_BLOCK;
+    DEBUG_BLOCK(lcSlackTeamClient);
 
     QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender());
     const QString loadKey = reply ? reply->property("loadKey").toString() : QString();
@@ -1131,14 +1235,14 @@ void SlackTeamClient::handleStartReply()
     reply->deleteLater();
 
     if (isError(data)) {
-        qDebug() << "Start result error";
+        qCDebug(lcSlackTeamClient) << "Start result error";
         setState(ClientStates::DISCONNECTED);
         emit disconnected(m_teamInfo.teamId());
 
         if (data.isEmpty()) {
             emit initFail(m_teamInfo.teamId(), tr("No data received from server"));
         } else {
-            qDebug() << "data error" << data;
+            qCDebug(lcSlackTeamClient) << "data error" << data;
             emit initFail(m_teamInfo.teamId(), tr("Wat"));
         }
         return;
@@ -1153,12 +1257,12 @@ void SlackTeamClient::handleStartReply()
     QUrl url(data.value(QStringLiteral("url")).toString());
     stream->listen(url, m_teamInfo.teamCookie());
     m_status = STARTED;
-    qDebug() << "connect success" << QThread::currentThread();
+    qCDebug(lcSlackTeamClient) << "connect success" << QThread::currentThread();
 }
 
 QStringList SlackTeamClient::getNickSuggestions(const QString &currentText, const int cursorPosition)
 {
-    DEBUG_BLOCK
+    DEBUG_BLOCK(lcSlackTeamClient)
 
     int whitespaceAfter = currentText.indexOf(' ', cursorPosition, Qt::CaseInsensitive);
     if (whitespaceAfter < cursorPosition) {
@@ -1194,13 +1298,13 @@ QStringList SlackTeamClient::getNickSuggestions(const QString &currentText, cons
 
 ChatsModel *SlackTeamClient::currentChatsModel()
 {
-    DEBUG_BLOCK;
+    DEBUG_BLOCK(lcSlackTeamClient);
     return m_teamInfo.chats();
 }
 
 bool SlackTeamClient::isOnline() const
 {
-    DEBUG_BLOCK;
+    DEBUG_BLOCK(lcSlackTeamClient);
     return stream && stream->isConnected();
 }
 
@@ -1220,31 +1324,31 @@ void SlackTeamClient::onFetchMoreSearchData(const QString &query, int page)
 
 QString SlackTeamClient::lastChannel()
 {
-    DEBUG_BLOCK
+    DEBUG_BLOCK(lcSlackTeamClient)
     QString _lastChannel = m_teamInfo.lastChannel();
     if (_lastChannel.isEmpty()) {
         ChatsModel* _chatsModel = m_teamInfo.chats();
         if (_chatsModel != nullptr) {
             Chat* _generalChat = _chatsModel->generalChat();
             if (_generalChat != nullptr) {
-                qDebug() << "taken general chat";
+                qCDebug(lcSlackTeamClient) << "taken general chat";
                 _lastChannel = _generalChat->id;
             } else if (_chatsModel->rowCount() > 0){
-                qDebug() << "taken 1st chat";
+                qCDebug(lcSlackTeamClient) << "taken 1st chat";
                 _lastChannel = _chatsModel->chat(0)->id;
             }
         }
     } else {
-        qDebug() << "taken last chat for team" << m_teamInfo.name();
+        qCDebug(lcSlackTeamClient) << "taken last chat for team" << m_teamInfo.name();
     }
 
-    qDebug() << "last channel" << _lastChannel;
+    qCDebug(lcSlackTeamClient) << "last channel" << _lastChannel;
     return _lastChannel;
 }
 
 QString SlackTeamClient::historyMethod(const ChatsModel::ChatType type)
 {
-    DEBUG_BLOCK
+    DEBUG_BLOCK(lcSlackTeamClient)
 
     if (type == ChatsModel::Channel) {
         return QStringLiteral("conversations.history");
@@ -1342,7 +1446,7 @@ void SlackTeamClient::setConversationStar(const QString &id, bool starred)
 
 void SlackTeamClient::joinChannel(const QString& channelId)
 {
-    DEBUG_BLOCK;
+    DEBUG_BLOCK(lcSlackTeamClient);
 
     QMap<QString, QString> params;
     params.insert(QStringLiteral("channel"), channelId);
@@ -1353,7 +1457,7 @@ void SlackTeamClient::joinChannel(const QString& channelId)
 
 void SlackTeamClient::leaveChannel(const QString& channelId)
 {
-    DEBUG_BLOCK
+    DEBUG_BLOCK(lcSlackTeamClient)
 
     QMap<QString, QString> params;
     params.insert(QStringLiteral("channel"), channelId);
@@ -1373,7 +1477,7 @@ void SlackTeamClient::archiveChannel(const QString &channelId)
 
 void SlackTeamClient::openChat(const QStringList& userIds, const QString& channelId)
 {
-    DEBUG_BLOCK;
+    DEBUG_BLOCK(lcSlackTeamClient);
 
     QMap<QString, QString> params;
     if (!channelId.isEmpty()) {
@@ -1390,15 +1494,15 @@ void SlackTeamClient::openChat(const QStringList& userIds, const QString& channe
 
 void SlackTeamClient::handleCreateChatReply()
 {
-    DEBUG_BLOCK
+    DEBUG_BLOCK(lcSlackTeamClient)
 
-    qDebug() << "create chat reply";
+    qCDebug(lcSlackTeamClient) << "create chat reply";
     QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender());
     reply->deleteLater();
     QJsonObject data = getResult(reply);
 
     if (isError(data)) {
-        qDebug() << "Chat open failed" << data;
+        qCDebug(lcSlackTeamClient) << "Chat open failed" << data;
         return;
     }
 
@@ -1407,7 +1511,7 @@ void SlackTeamClient::handleCreateChatReply()
 
 void SlackTeamClient::createChat(const QString& channelName, bool isPrivate)
 {
-    DEBUG_BLOCK;
+    DEBUG_BLOCK(lcSlackTeamClient);
 
     QMap<QString, QString> params;
     params.insert(QStringLiteral("name"), channelName);
@@ -1419,7 +1523,7 @@ void SlackTeamClient::createChat(const QString& channelName, bool isPrivate)
 
 void SlackTeamClient::closeChat(const QString& chatId)
 {
-    DEBUG_BLOCK
+    DEBUG_BLOCK(lcSlackTeamClient)
 
     QMap<QString, QString> params;
     params.insert(QStringLiteral("channel"), chatId);
@@ -1506,10 +1610,10 @@ void SlackTeamClient::requestUserGroups()
     });
 }
 
-void SlackTeamClient::requestUsersList(const QString& cursor)
+void SlackTeamClient::requestUsersList(const QString& cursor, bool huddlesOnly)
 {
     //qDebug() << __PRETTY_FUNCTION__ << m_teamInfo.users()->users().count() << "cursor" << cursor;
-    if (m_teamInfo.users() == nullptr || !m_teamInfo.users()->usersFetched() || !cursor.isEmpty()) {
+    if (huddlesOnly || m_teamInfo.users() == nullptr || !m_teamInfo.users()->usersFetched() || !cursor.isEmpty()) {
         QMap<QString, QString> params;
         params.insert(QStringLiteral("limit"), QStringLiteral("1000"));
         if (!m_teamInfo.teamId().isEmpty()) {
@@ -1519,6 +1623,8 @@ void SlackTeamClient::requestUsersList(const QString& cursor)
             params.insert(QStringLiteral("cursor"), cursor);
         }
         QNetworkReply *reply = executeGet(QStringLiteral("users.list"), params);
+        reply->setProperty("huddlesOnly", huddlesOnly);
+        reply->setProperty("huddleGeneration", m_huddleGeneration);
         connect(reply, &QNetworkReply::finished, this, &SlackTeamClient::handleUsersListReply);
     } else {
         handleUsersListReply();
@@ -1643,7 +1749,7 @@ void SlackTeamClient::updateUserAvatar(const QString& filePath, int cropSide, in
 
     QFile *file = new QFile(QUrl(filePath).toLocalFile().isEmpty() ? filePath : QUrl(filePath).toLocalFile());
     if (!file->open(QFile::ReadOnly)) {
-        qWarning() << "image file not readable" << file->fileName();
+        qCWarning(lcSlackTeamClient) << "image file not readable" << file->fileName();
         delete file;
         emit postFileFail(m_teamInfo.teamId());
         return;
@@ -1696,7 +1802,7 @@ QString SlackTeamClient::userName(const QString &userId) {
 
 void SlackTeamClient::handleTeamInfoReply()
 {
-    DEBUG_BLOCK;
+    DEBUG_BLOCK(lcSlackTeamClient);
 
     QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender());
     if (reply != nullptr) {
@@ -1704,14 +1810,14 @@ void SlackTeamClient::handleTeamInfoReply()
         reply->deleteLater();
 
         if (isError(data)) {
-            qDebug() << "Team info failed" << data;
+            qCDebug(lcSlackTeamClient) << "Team info failed" << data;
         } else {
             m_teamInfo.parseTeamInfoData(data.value("team").toObject());
         }
     }
     config->saveTeamInfo(m_teamInfo);
     emit teamInfoChanged(m_teamInfo.teamId());
-    qDebug() << __PRETTY_FUNCTION__ << "teaminfo:" << m_teamInfo.name() << m_teamInfo.teamId();
+    qCDebug(lcSlackTeamClient) << __PRETTY_FUNCTION__ << "teaminfo:" << m_teamInfo.name() << m_teamInfo.teamId();
 }
 
 void SlackTeamClient::addTeamEmoji(const QString& name, const QString& url) {
@@ -1743,7 +1849,7 @@ void SlackTeamClient::handleTeamEmojisReply()
     reply->deleteLater();
 
     if (isError(data)) {
-        qDebug() << "Team emoji failed";
+        qCDebug(lcSlackTeamClient) << "Team emoji failed";
     }
 
     ImagesCache* imagesCache = ImagesCache::instance();
@@ -1767,9 +1873,9 @@ void SlackTeamClient::handleTeamEmojisReply()
 void SlackTeamClient::loadMessages(const QString& channelId, const QString& latest,
                                    const QString& oldest, const QString &threadTs)
 {
-    DEBUG_BLOCK;
+    DEBUG_BLOCK(lcSlackTeamClient);
     if (channelId.isEmpty()) {
-        qWarning() << __PRETTY_FUNCTION__ << "Empty channel id";
+        qCWarning(lcSlackTeamClient) << __PRETTY_FUNCTION__ << "Empty channel id";
         return;
     }
     QString _latest = latest;
@@ -1780,10 +1886,10 @@ void SlackTeamClient::loadMessages(const QString& channelId, const QString& late
     }
     Chat* chat = _chatsModel->chat(channelId);
     if (chat == nullptr) {
-        qWarning() << __PRETTY_FUNCTION__ << "Chat for channel ID" << channelId << "not found";
+        qCWarning(lcSlackTeamClient) << __PRETTY_FUNCTION__ << "Chat for channel ID" << channelId << "not found";
         return;
     }
-    qDebug() << "Loading messages" << channelId << oldest << latest << sender() << chat->lastReadTs();
+    qCDebug(lcSlackTeamClient) << "Loading messages" << channelId << oldest << latest << sender() << chat->lastReadTs();
 
     // Fetch per-channel metadata/members lazily on first open rather than flooding startup.
     if (!m_fetchedChannelDetails.contains(channelId)) {
@@ -1842,7 +1948,7 @@ void SlackTeamClient::loadMessages(const QString& channelId, const QString& late
 
 void SlackTeamClient::handleLoadMessagesReply()
 {
-    DEBUG_BLOCK;
+    DEBUG_BLOCK(lcSlackTeamClient);
 
     QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender());
     const QString loadKey = reply ? reply->property("loadKey").toString() : QString();
@@ -1868,7 +1974,7 @@ void SlackTeamClient::handleLoadMessagesReply()
         return;
     }
     if (!_chatsModel->hasChannel(channelId)) {
-        qWarning() << __PRETTY_FUNCTION__ << "Team" << m_teamInfo.teamId() << "does not have channel" << channelId;
+        qCWarning(lcSlackTeamClient) << __PRETTY_FUNCTION__ << "Team" << m_teamInfo.teamId() << "does not have channel" << channelId;
         return;
     }
 
@@ -1905,7 +2011,7 @@ void SlackTeamClient::handleLoadMessagesReply()
     messageModel->setHistoryLoaded(true);
 
     Chat *loadedChat = _chatsModel->chat(channelId);
-    qDebug() << "messages loaded for" << channelId << (loadedChat ? loadedChat->name : QString()) << m_teamInfo.teamId() << m_teamInfo.name() << _mlist.count() << "thread ts" << threadTs;
+    qCDebug(lcSlackTeamClient) << "messages loaded for" << channelId << (loadedChat ? loadedChat->name : QString()) << m_teamInfo.teamId() << m_teamInfo.name() << _mlist.count() << "thread ts" << threadTs;
     emit loadMessagesSuccess(m_teamInfo.teamId(), channelId);
 }
 
@@ -1948,7 +2054,7 @@ TeamInfo *SlackTeamClient::teamInfo()
 void SlackTeamClient::markChannel(ChatsModel::ChatType type, const QString& channelId, quint64 time)
 {
     Q_UNUSED(time)
-    DEBUG_BLOCK;
+    DEBUG_BLOCK(lcSlackTeamClient);
 
     QString ts;
     QPointer<Chat> chatPtr;
@@ -1964,7 +2070,7 @@ void SlackTeamClient::markChannel(ChatsModel::ChatType type, const QString& chan
         }
     }
     if (ts.isEmpty()) {
-        qDebug() << "Skipping conversations.mark for" << channelId << "- no message timestamp available yet";
+        qCDebug(lcSlackTeamClient) << "Skipping conversations.mark for" << channelId << "- no message timestamp available yet";
         return;
     }
 
@@ -2000,7 +2106,7 @@ void SlackTeamClient::markChannel(ChatsModel::ChatType type, const QString& chan
 
 void SlackTeamClient::deleteReaction(const QString& channelId, const QString& ts, const QString& reaction)
 {
-    DEBUG_BLOCK
+    DEBUG_BLOCK(lcSlackTeamClient)
 
     QMap<QString, QString> data;
     data.insert(QStringLiteral("channel"), channelId);
@@ -2014,7 +2120,7 @@ void SlackTeamClient::deleteReaction(const QString& channelId, const QString& ts
 void SlackTeamClient::addReaction(const QString &channelId, const QString &ts,
                                   const QString &reaction)
 {
-    DEBUG_BLOCK
+    DEBUG_BLOCK(lcSlackTeamClient)
 
     QMap<QString, QString> data;
     data.insert(QStringLiteral("channel"), channelId);
@@ -2027,7 +2133,7 @@ void SlackTeamClient::addReaction(const QString &channelId, const QString &ts,
 void SlackTeamClient::postMessage(const QString& channelId, QString content, const QString &thread_ts,
                                   const QString &blocksJson, const QString &accentColor)
 {
-    DEBUG_BLOCK;
+    DEBUG_BLOCK(lcSlackTeamClient);
     QMap<QString, QString> data;
     QNetworkReply *reply = nullptr;
 
@@ -2070,7 +2176,7 @@ void SlackTeamClient::postMessage(const QString& channelId, QString content, con
 void SlackTeamClient::updateMessage(const QString &channelId, QString content, const QString &slackTs,
                                     const QString &blocksJson)
 {
-    DEBUG_BLOCK;
+    DEBUG_BLOCK(lcSlackTeamClient);
     QMap<QString, QString> data;
     MessageFormatter::replaceTextEmoji(content);
     data.insert(QStringLiteral("channel"), channelId);
@@ -2088,7 +2194,7 @@ void SlackTeamClient::updateMessage(const QString &channelId, QString content, c
 
 void SlackTeamClient::deleteMessage(const QString &channelId, const QString &slackTs)
 {
-    DEBUG_BLOCK;
+    DEBUG_BLOCK(lcSlackTeamClient);
     QMap<QString, QString> data;
     data.insert(QStringLiteral("channel"), channelId);
     data.insert(QStringLiteral("ts"), slackTs);
@@ -2101,7 +2207,7 @@ void SlackTeamClient::deleteMessage(const QString &channelId, const QString &sla
 
 void SlackTeamClient::handleConversationsListReply()
 {
-    DEBUG_BLOCK;
+    DEBUG_BLOCK(lcSlackTeamClient);
 
     QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender());
     QList<Chat*> _chats;
@@ -2115,10 +2221,10 @@ void SlackTeamClient::handleConversationsListReply()
         reply->deleteLater();
 
         if (isError(data)) {
-            qWarning() << (usedUserConversations ? "users.conversations" : "conversations.list")
+            qCWarning(lcSlackTeamClient) << (usedUserConversations ? "users.conversations" : "conversations.list")
                        << "failed:" << data;
             if (usedUserConversations && !browseOnly) {
-                qDebug() << "Falling back to conversations.list";
+                qCDebug(lcSlackTeamClient) << "Falling back to conversations.list";
                 requestConversationsList(QString(), false, false);
                 return;
             }
@@ -2128,7 +2234,7 @@ void SlackTeamClient::handleConversationsListReply()
         const QJsonArray channels = data.value("channels").toArray();
         if (channels.isEmpty() && usedUserConversations && !browseOnly
             && (m_teamInfo.chats() == nullptr || m_teamInfo.chats()->rowCount() == 0)) {
-            qWarning() << "users.conversations returned 0 channels; falling back to conversations.list";
+            qCWarning(lcSlackTeamClient) << "users.conversations returned 0 channels; falling back to conversations.list";
             requestConversationsList(QString(), false, false);
             return;
         }
@@ -2136,7 +2242,7 @@ void SlackTeamClient::handleConversationsListReply()
         for (const QJsonValue& chatValue : channels) {
             Chat* chat = new Chat();
             if (chat == nullptr) {
-                qWarning() << __PRETTY_FUNCTION__ << "Error allocating memory for Chat";
+                qCWarning(lcSlackTeamClient) << __PRETTY_FUNCTION__ << "Error allocating memory for Chat";
                 return;
             }
             const QJsonObject chatObj = chatValue.toObject();
@@ -2175,7 +2281,7 @@ void SlackTeamClient::handleConversationsListReply()
 
 void SlackTeamClient::handleUsersListReply()
 {
-    DEBUG_BLOCK;
+    DEBUG_BLOCK(lcSlackTeamClient);
 
     QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender());
     QList<QPointer<SlackUser>> _users;
@@ -2183,12 +2289,18 @@ void SlackTeamClient::handleUsersListReply()
     if (reply != nullptr) {
         QJsonObject data = getResult(reply);
         if (isError(data)) {
-            qWarning() << "users.list failed:" << data;
+            qCWarning(lcSlackTeamClient) << "users.list failed:" << data;
         }
         cursor = data.value("response_metadata").toObject().value("next_cursor").toString();
         //qDebug() << __PRETTY_FUNCTION__ << "result" << data;
         reply->deleteLater();
+        const bool huddlesOnly = reply->property("huddlesOnly").toBool();
+        const bool current = reply->property("huddleGeneration").toInt() == m_huddleGeneration;
         for (const QJsonValue& userValue : data.value("members").toArray()) {
+            if (current)
+                discoverHuddle(userValue.toObject().value("profile").toObject());
+            if (huddlesOnly)
+                continue;
             QPointer<SlackUser> user = new SlackUser;
             user->moveToThread(qApp->thread());
             QQmlEngine::setObjectOwnership(user, QQmlEngine::CppOwnership);
@@ -2196,16 +2308,17 @@ void SlackTeamClient::handleUsersListReply()
             _users.append(user);
         }
         //qDebug() << "got" << _users.count() << "users";
-        if (!cursor.isEmpty()) {
-            requestUsersList(cursor);
-        }
+        if (!cursor.isEmpty() && (current || !huddlesOnly))
+            requestUsersList(cursor, huddlesOnly);
+        if (huddlesOnly)
+            return;
     }
     emit usersDataChanged(_users, cursor.isEmpty());
 }
 
 void SlackTeamClient::handleConversationMembersReply()
 {
-    DEBUG_BLOCK;
+    DEBUG_BLOCK(lcSlackTeamClient);
 
     QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender());
     const QJsonObject& data = getResult(reply);
@@ -2244,7 +2357,7 @@ void SlackTeamClient::handleChannelsInfoReply()
     if (chat != nullptr) {
         const QJsonValue& chatVal = data.value("channel");
         if (chatVal.isUndefined()) {
-            qWarning() << "Channel info reply. Chat" << chat->name << "type is undefined";
+            qCWarning(lcSlackTeamClient) << "Channel info reply. Chat" << chat->name << "type is undefined";
             return;
         }
         const QJsonObject chatObj = chatVal.toObject();
@@ -2276,7 +2389,7 @@ void SlackTeamClient::handleClientCountsReply()
     QJsonObject data = getResult(reply);
     reply->deleteLater();
     if (isError(data)) {
-        qDebug() << "client.counts unavailable:" << data.value(QStringLiteral("error")).toString();
+        qCDebug(lcSlackTeamClient) << "client.counts unavailable:" << data.value(QStringLiteral("error")).toString();
         return;
     }
 
@@ -2421,7 +2534,7 @@ void SlackTeamClient::handleConversationInfoReply()
         if (chatVal.isUndefined())
             chatVal = data.value("group");
         if (chatVal.isUndefined()) {
-            qWarning() << "Chat" << chat->name << "type is undefined";
+            qCWarning(lcSlackTeamClient) << "Chat" << chat->name << "type is undefined";
             return;
         }
 
@@ -2505,7 +2618,7 @@ void SlackTeamClient::createChannelIfNeeded(const QJsonObject &channel)
 
     ChatsModel* _chatsModel = m_teamInfo.chats();
     if (_chatsModel == nullptr) {
-        qWarning() << "Chats model not yet allocated";
+        qCWarning(lcSlackTeamClient) << "Chats model not yet allocated";
         return;
     }
     Chat* _chat = _chatsModel->chat(channelId);
@@ -2524,27 +2637,28 @@ void SlackTeamClient::createChannelIfNeeded(const QJsonObject &channel)
             chatsPtr->addChat(_chat);
         });
     }
-
 }
 
 void SlackTeamClient::handleCommonReply()
 {
     QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender());
     QJsonObject data = getResult(reply);
-    bool error = isError(data);
-    qDebug() << "Common result" << data << error;
+    const bool error = isError(data);
+    if (error) {
+        qCWarning(lcSlackTeamClient) << "Common reply error:" << data;
+    }
     reply->deleteLater();
 }
 
 void SlackTeamClient::postFile(const QString& channelId, const QString& filePath,
                             const QString& title, const QString& comment, const QString &threadTs)
 {
-    DEBUG_BLOCK;
+    DEBUG_BLOCK(lcSlackTeamClient);
 
     const QString localPath = QUrl(filePath).toLocalFile().isEmpty() ? filePath : QUrl(filePath).toLocalFile();
     const QFileInfo fi(localPath);
     if (!fi.exists() || !fi.isFile() || !fi.isReadable()) {
-        qWarning() << "file not readable:" << localPath;
+        qCWarning(lcSlackTeamClient) << "file not readable:" << localPath;
         emit postFileFail(m_teamInfo.teamId());
         return;
     }
@@ -2591,14 +2705,14 @@ void SlackTeamClient::postFile(const QString& channelId, const QString& filePath
         const QUrl uploadUrl(urlData.value(QStringLiteral("upload_url")).toString());
         const QString fileId = urlData.value(QStringLiteral("file_id")).toString();
         if (!SlackSecurity::isAllowedAuthUrl(uploadUrl) || fileId.isEmpty()) {
-            qWarning() << "Invalid Slack upload URL or file_id";
+            qCWarning(lcSlackTeamClient) << "Invalid Slack upload URL or file_id";
             emit postFileFail(m_teamInfo.teamId());
             return;
         }
 
         QFile *file = new QFile(localPath);
         if (!file->open(QFile::ReadOnly)) {
-            qWarning() << "file not readable for upload:" << localPath;
+            qCWarning(lcSlackTeamClient) << "file not readable for upload:" << localPath;
             delete file;
             emit postFileFail(m_teamInfo.teamId());
             return;
@@ -2616,7 +2730,7 @@ void SlackTeamClient::postFile(const QString& channelId, const QString& filePath
             const bool ok = (uploadReply->error() == QNetworkReply::NoError);
             uploadReply->deleteLater();
             if (!ok) {
-                qWarning() << "External file upload failed:" << uploadReply->errorString();
+                qCWarning(lcSlackTeamClient) << "External file upload failed:" << uploadReply->errorString();
                 emit postFileFail(m_teamInfo.teamId());
                 return;
             }
@@ -2651,7 +2765,7 @@ void SlackTeamClient::deleteFile(const QString &fileId)
 
 void SlackTeamClient::handlePostFile()
 {
-    DEBUG_BLOCK
+    DEBUG_BLOCK(lcSlackTeamClient)
 
     QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender());
     const QString loadKey = reply ? reply->property("loadKey").toString() : QString();
@@ -2660,7 +2774,7 @@ void SlackTeamClient::handlePostFile()
     }
 
     QJsonObject data = getResult(reply);
-    qDebug() << "Post file result" << data;
+    qCDebug(lcSlackTeamClient) << "Post file result" << data;
 
     if (isError(data)) {
         emit postFileFail(m_teamInfo.teamId());

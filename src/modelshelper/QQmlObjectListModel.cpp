@@ -1,6 +1,8 @@
 
 #include "QQmlObjectListModel.h"
 
+Q_LOGGING_CATEGORY(lcQQmlObjectListModel, "slaq.QQmlObjectListModel")
+
 /*!
     \class QQmlObjectListModel
 

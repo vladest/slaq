@@ -1,3 +1,4 @@
+#include <QLoggingCategory>
 #include "ChatsModel.h"
 
 #include <algorithm>
@@ -7,6 +8,9 @@
 #include <QQmlEngine>
 #include <QDateTime>
 #include <QJsonArray>
+
+Q_STATIC_LOGGING_CATEGORY(lcChat, "slaq.Chat")
+Q_STATIC_LOGGING_CATEGORY(lcChatsModel, "slaq.ChatsModel")
 
 ChatsModel::ChatsModel(const QString &selfId, QObject *parent, UsersModel *networkUsers) : QAbstractListModel(parent),
     m_networkUsers(networkUsers), m_selfId(selfId) {
@@ -48,7 +52,15 @@ void ChatsModel::rebuildRowIndex()
     }
 }
 
+bool ChatsModel::isAppConversation(const Chat *chat) const
+{
+    return chat->type == Conversation && (chat->user == QStringLiteral("USLACKBOT")
+        || (chat->directUser && chat->directUser->isBot()));
+}
+
 QString ChatsModel::getSectionName(Chat* chat) const {
+    if (isAppConversation(chat))
+        return tr("Apps");
     if (m_starred.contains(chat->id))
         return tr("Starred");
     switch (chat->type) {
@@ -58,7 +70,7 @@ QString ChatsModel::getSectionName(Chat* chat) const {
 
     case Conversation:
     case MultiUserConversation:
-        return tr("Chats");
+        return tr("Direct messages");
     }
     return tr("Other");
 }
@@ -94,7 +106,9 @@ void ChatsModel::onUsersDataChanged(const QModelIndex &topLeft, const QModelInde
             for (Chat *chat : m_chats.values()) {
                 if (chat->type == Conversation || chat->type == MultiUserConversation) {
                     if (chat->user == user->userId()) {
-                        chat->name = user->fullName();
+                        chat->name = user->fullName().isEmpty() ? user->username() : user->fullName();
+                        if (chat->type == Conversation)
+                            chat->directUser = user;
                         if (chat->name.startsWith("mpdm")) {
                             chat->setReadableName(m_selfId);
                         }
@@ -109,7 +123,7 @@ void ChatsModel::onUsersDataChanged(const QModelIndex &topLeft, const QModelInde
                 sortChats();
             }
         } else {
-        qWarning() << "updating user not found";
+        qCWarning(lcChatsModel) << "updating user not found";
     }
 }
 
@@ -121,7 +135,7 @@ QVariant ChatsModel::data(const QModelIndex &index, int role) const
     }
     Chat* chat = m_chats.value(m_chatIds.at(row));
     if (chat == nullptr) {
-        qWarning() << __PRETTY_FUNCTION__ << "Chat for channel ID" << m_chatIds[row] << "not found";
+        qCWarning(lcChatsModel) << __PRETTY_FUNCTION__ << "Chat for channel ID" << m_chatIds[row] << "not found";
         return QVariant();
     }
     switch (role) {
@@ -131,6 +145,10 @@ QVariant ChatsModel::data(const QModelIndex &index, int role) const
         return chat->type;
     case Name:
         return chat->readableName.isEmpty() ? chat->name : chat->readableName;
+    case DirectUser:
+        return QVariant::fromValue(chat->directUser.data());
+    case IsPrivate:
+        return chat->isPrivate || chat->type == Group;
     case IsStarred:
         return m_starred.contains(chat->id);
     case IsOpen:
@@ -188,7 +206,7 @@ QVariant ChatsModel::data(const QModelIndex &index, int role) const
     case LastUpdated:
         return chat->lastUpdated;
     default:
-        qWarning() << "Invalid role" << role;
+        qCWarning(lcChatsModel) << "Invalid role" << role;
         break;
     }
 
@@ -201,6 +219,8 @@ QHash<int, QByteArray> ChatsModel::roleNames() const
     names[Id] = "Id";
     names[Type] = "Type";
     names[Name] = "Name";
+    names[DirectUser] = "DirectUser";
+    names[IsPrivate] = "IsPrivate";
     names[IsStarred] = "IsStarred";
     names[IsOpen] = "IsOpen";
     names[IsGeneral] = "IsGeneral";
@@ -222,7 +242,7 @@ QHash<int, QByteArray> ChatsModel::roleNames() const
 
 QString ChatsModel::addChat(Chat* chat)
 {
-    qDebug() << "adding chat" << chat->id << m_chatIds.contains(chat->id) << m_chats.count() << QThread::currentThread();
+    qCDebug(lcChatsModel) << "adding chat" << chat->id << m_chatIds.contains(chat->id) << m_chats.count() << QThread::currentThread();
     if (m_chatIds.contains(chat->id)) {
         //replace chat
         if (chat->membersModel.isNull()) {
@@ -234,7 +254,9 @@ QString ChatsModel::addChat(Chat* chat)
             QQmlEngine::setObjectOwnership(chat->messagesModel, QQmlEngine::CppOwnership);
         }
 
-        chatChanged(chat);
+        if (chat->type == Conversation && !chat->user.isEmpty())
+            chat->directUser = m_networkUsers->user(chat->user);
+        chatChanged(chat, true);
     } else {
         beginInsertRows(QModelIndex(), m_chats.count(), m_chats.count());
         doAddChat(chat);
@@ -248,7 +270,7 @@ void ChatsModel::removeChat(const QString &channelId)
 {
     int row = m_rowById.value(channelId, -1);
     if (row < 0) {
-        qWarning() << "Channel ID not found" << channelId;
+        qCWarning(lcChatsModel) << "Channel ID not found" << channelId;
         return;
     }
     Chat *removed = m_chats.value(channelId, nullptr);
@@ -276,8 +298,9 @@ QString ChatsModel::doAddChat(Chat *chat)
     if (chat->type == Conversation) {
         QPointer<SlackUser> _user = m_networkUsers->user(chat->user);
         if (!_user.isNull()) {
+            chat->directUser = _user;
             chat->membersModel->addUser(_user);
-            chat->name = chat->membersModel->users().first()->fullName();
+            chat->name = _user->fullName().isEmpty() ? _user->username() : _user->fullName();
         }
         chat->isOpen = true;
     }
@@ -302,7 +325,7 @@ QString ChatsModel::doAddChat(Chat *chat)
 
 void ChatsModel::addChats(const QList<Chat*>& chats, bool last)
 {
-    qDebug() << __PRETTY_FUNCTION__ << chats.count() << last;
+    qCDebug(lcChatsModel) << __PRETTY_FUNCTION__ << chats.count() << last;
     QList<Chat*> _chats;
     for (Chat *chat : chats) {
         if (!m_chats.contains(chat->id)) {
@@ -312,10 +335,10 @@ void ChatsModel::addChats(const QList<Chat*>& chats, bool last)
         }
     }
     if (_chats.isEmpty()) {
-        qWarning() << "no new chats";
+        qCWarning(lcChatsModel) << "no new chats";
         return;
     }
-    qDebug() << __PRETTY_FUNCTION__ << "adding new chats:" << _chats.count();
+    qCDebug(lcChatsModel) << __PRETTY_FUNCTION__ << "adding new chats:" << _chats.count();
     beginInsertRows(QModelIndex(), m_chats.count(), m_chats.count() + _chats.count() - 1);
     for (Chat *chat : _chats) {
         doAddChat(chat);
@@ -335,7 +358,7 @@ void ChatsModel::addMembers(const QString &channelId, const QStringList &members
         if (!user.isNull()) {
             _chat->membersModel->addUser(user);
         } else {
-            qWarning() << "user not found for ID" << userId;
+            qCWarning(lcChatsModel) << "user not found for ID" << userId;
         }
 
     }
@@ -445,6 +468,8 @@ void ChatsModel::sortChats()
             return true;
         }
 
+        if (isAppConversation(lhs) != isAppConversation(rhs))
+            return isAppConversation(rhs);
         if (m_starred.contains(lhsId) != m_starred.contains(rhsId))
             return m_starred.contains(lhsId);
 
@@ -580,7 +605,7 @@ int ChatsModel::unreadsInNullChannel(const QString &channelId, bool personal)
 bool Chat::isChatEmpty() const
 {
     if (messagesModel.isNull()) {
-        qWarning() << "messages model is null";
+        qCWarning(lcChat) << "messages model is null";
         return true;
     }
     return (messagesModel->rowCount(QModelIndex()) <= 0);
@@ -641,6 +666,7 @@ void Chat::setData(const QJsonObject &data, const ChatsModel::ChatType type_)
         type = ChatsModel::Conversation;
     }
 
+    memberCount = data.value(QStringLiteral("num_members")).toInt(memberCount);
     isGeneral = data.value(QStringLiteral("is_general")).toBool(false);
     if (name.isEmpty())
         name = data.value(QStringLiteral("name")).toString(name);
@@ -658,7 +684,7 @@ void Chat::setData(const QJsonObject &data, const ChatsModel::ChatType type_)
     user = data.value("user").toString();
 
     if (name.isEmpty() && isOpen) {
-        qWarning().noquote() << __PRETTY_FUNCTION__ << "Chat opened but without name:" << data;
+        qCWarning(lcChat).noquote() << __PRETTY_FUNCTION__ << "Chat opened but without name:" << data;
     }
 
     const QJsonValue& isPrivateVal = data.value(QStringLiteral("is_private"));
@@ -717,7 +743,7 @@ void Chat::setData(const QJsonObject &data, const ChatsModel::ChatType type_)
         hasUnreads = (unreadCountDisplay > 0 || unreadCount > 0 || unreadCountPersonal > 0);
     }
     if (unreadCount > 0 || unreadCountDisplay > 0) {
-        qWarning() << "unread count for" << name << unreadCount << unreadCountDisplay;
+        qCWarning(lcChat) << "unread count for" << name << unreadCount << unreadCountDisplay;
     }
     const QString& _topic = data.value(QStringLiteral("topic")).toObject().value(QStringLiteral("value")).toString();
     if (topic != _topic) {

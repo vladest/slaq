@@ -50,13 +50,14 @@ ListView {
         property: "Section"
         criteria: ViewSection.FullString
         delegate: Label {
+            width: listView.width
             text: section
             padding: Theme.paddingMedium
             background: Item {
                 width: listView.width
 
                 EmojiRoundButton {
-                    visible: section !== qsTr("Starred")
+                    visible: section === qsTr("Channels") || section === qsTr("Direct messages")
                     width: parent.height / 1.1
                     height: parent.height / 1.1
                     padding: 0
@@ -66,7 +67,7 @@ ListView {
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.right: parent.right
                     anchors.rightMargin: listView.ScrollBar.vertical.width + Theme.paddingSmall
-                    text: "➕"
+                    text: "+"
                     onClicked: {
                         if (section == qsTr("Channels")) {
                             teamRoot.chatSelect.state = "channels"
@@ -102,29 +103,75 @@ ListView {
         readonly property int badgeCount: model.Type === ChatsModel.Conversation
                                           ? Math.max(model.UnreadCountDisplay, model.UnreadCountPersonal, model.UnreadCount)
                                           : model.UnreadCountPersonal
-        spacing: Theme.paddingSmall
+        height: 30
+        padding: 0
+        leftPadding: 8
+        rightPadding: 8
+        background: Rectangle {
+            radius: 6
+            color: delegate.highlighted || delegate.hovered ? Theme.selected(window.palette) : "transparent"
+        }
         swipe.enabled: true
         contentItem: RowLayout {
-            spacing: Theme.paddingSmall
-
-            Image {
-                source: model.PresenceIcon
-                Layout.preferredWidth: 18
-                Layout.preferredHeight: 18
-                sourceSize: Qt.size(18, 18)
-                fillMode: Image.PreserveAspectFit
-                Layout.alignment: Qt.AlignVCenter
+            spacing: 8
+            SidebarIcon {
+                visible: model.Type !== ChatsModel.Conversation
+                Layout.preferredWidth: 14
+                Layout.preferredHeight: 14
+                symbol: model.Type === ChatsModel.MultiUserConversation ? "members" : model.IsPrivate ? "lock" : "hash"
+                stroke: delegate.highlighted || delegate.hasUnread ? Theme.primary(window.palette) : Theme.secondary(window.palette)
+            }
+            Item {
+                visible: model.Type === ChatsModel.Conversation
+                Layout.preferredWidth: 22
+                Layout.preferredHeight: 22
+                RoundedAvatar {
+                    anchors.fill: parent
+                    radius: 5
+                    name: model.Name || model.Id
+                    source: model.DirectUser && model.DirectUser.avatarUrl.toString()
+                            ? "image://emoji/slack/" + model.DirectUser.avatarUrl : ""
+                }
+                Rectangle {
+                    readonly property int presence: model.DirectUser ? model.DirectUser.presence : User.Unknown
+                    visible: model.Section !== qsTr("Apps") &&
+                             (presence === User.Active || presence === User.Away || presence === User.Dnd)
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    width: 9
+                    height: 9
+                    radius: width / 2
+                    border.width: 1
+                    border.color: window.palette.window
+                    color: presence === User.Active ? "#2bac76" : presence === User.Dnd ? "#d95865" : Theme.secondary(window.palette)
+                    Rectangle {
+                        anchors.centerIn: parent
+                        visible: parent.presence !== User.Active
+                        width: 5
+                        height: parent.presence === User.Away ? 5 : 1
+                        radius: height / 2
+                        color: window.palette.window
+                    }
+                }
             }
 
             Label {
                 text: model.Name
                 elide: Text.ElideRight
-                Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 Layout.alignment: Qt.AlignVCenter
-                font.bold: delegate.hasUnread
-                font.weight: delegate.hasUnread ? Font.Bold : Font.Normal
-                opacity: (delegate.hasUnread || delegate.highlighted) ? 1.0 : 0.78
+                font.pixelSize: 13
+                font.weight: delegate.hasUnread ? Font.DemiBold : Font.Normal
+                color: delegate.hasUnread || delegate.highlighted ? Theme.primary(palette) : Theme.muted(palette)
             }
+
+            UserStatusEmoji {
+                user: model.DirectUser
+                visible: !!user && user.statusEmoji.length > 0
+                Layout.preferredWidth: 16
+                Layout.preferredHeight: 16
+            }
+            Item { Layout.fillWidth: true }
 
             Rectangle {
                 visible: delegate.badgeCount > 0

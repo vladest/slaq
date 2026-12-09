@@ -36,6 +36,7 @@ public:
 
     Q_INVOKABLE QStringList getNickSuggestions(const QString &currentText, const int cursorPosition);
     Q_INVOKABLE TeamInfo *teamInfo();
+    QVariantList activeHuddles() const;
 
     enum ClientStates {
         UNINITIALIZED = -1,
@@ -61,6 +62,7 @@ public:
     Q_INVOKABLE ChatsModel *currentChatsModel();
 
 signals:
+    void huddlesChanged(const QString &teamId);
     void desktopNotification(const QString &teamId, const QString &channelId, const QString &title, const QString &body);
     void testConnectionFail(const QString& teamId);
     void testLoginSuccess(QString userId, QString teamId, QString team);
@@ -152,7 +154,7 @@ public slots:
     void requestConversationMembers(const QString& channelId, const QString& cursor);
     void requestConversationInfo(const QString& channelId);
 
-    void requestUsersList(const QString& cursor);
+    void requestUsersList(const QString& cursor, bool huddlesOnly = false);
     void requestTeamEmojis();
 
     // request presence supscriptions. Rate limited
@@ -241,6 +243,14 @@ private:
     void requestUserGroups();
     quint64 m_userGroupRequest = 0;
     QJsonObject getResult(QNetworkReply *reply);
+
+    void applyHuddle(const QJsonObject &room, const QString &channel, const QString &timestamp);
+    void discoverHuddle(const QJsonObject &profile);
+    mutable QMutex m_huddleMutex;
+    QMap<QString, QVariantMap> m_huddles;
+    QHash<QString, QString> m_huddleEventTimes;
+    QSet<QString> m_pendingHuddles;
+    int m_huddleGeneration = 0;
 
     void parseMessageUpdate(const QJsonObject& message);
     void parseReactionUpdate(const QJsonObject& message);

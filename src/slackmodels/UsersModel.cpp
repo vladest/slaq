@@ -1,3 +1,4 @@
+#include <QLoggingCategory>
 #include "UsersModel.h"
 #include "messageformatter.h"
 #include <QDebug>
@@ -9,6 +10,9 @@
 #include <QApplication>
 #include <QThread>
 #include <QTimer>
+Q_STATIC_LOGGING_CATEGORY(lcSlackUser, "slaq.SlackUser")
+Q_STATIC_LOGGING_CATEGORY(lcUsersModel, "slaq.UsersModel")
+
 //user parse {
 //    "color": "3c8c69",
 //    "deleted": false,
@@ -73,8 +77,11 @@ void SlackUser::setData(const QJsonObject &data)
     //qDebug().noquote() << "user parse" << QJsonDocument(data).toJson();
 
     m_userId = data.value(QStringLiteral("id")).toString();
-    m_isBot = data.value(QStringLiteral("is_bot")).toBool(false);
     const QJsonObject& profile = data.value(QStringLiteral("profile")).toObject();
+    m_isBot = data.value(QStringLiteral("is_bot")).toBool()
+        || data.value(QStringLiteral("is_app_user")).toBool()
+        || !profile.value(QStringLiteral("bot_id")).toString().isEmpty()
+        || m_userId == QStringLiteral("USLACKBOT");
     QString fullName = data.value(QStringLiteral("real_name")).toString();
     if (fullName.isEmpty())
         fullName = profile.value(QStringLiteral("real_name")).toString();
@@ -117,7 +124,11 @@ void SlackUser::setData(const QJsonObject &data)
     setLastName(profile.value(QStringLiteral("last_name")).toString());
     setEmail(profile.value(QStringLiteral("email")).toString());
     m_color = QColor("#" + data.value(QStringLiteral("color")).toString());
-    m_presence = Unknown;
+    const QString presence = data.value(QStringLiteral("presence")).toString();
+    if (presence == QStringLiteral("active"))
+        setPresence(Active);
+    else if (presence == QStringLiteral("away"))
+        setPresence(Away);
 
     if (m_isBot) {
         if (data.value(QStringLiteral("deleted")).toBool()) {
@@ -176,7 +187,7 @@ void SlackUser::setPresence(const SlackUser::Presence presence, bool force)
 {
     //qDebug() << "presence for" << m_userId << m_fullName << presence;
     if (!force && m_presence == Dnd && m_snoozeEnds.isValid() && m_snoozeEnds > QDateTime::currentDateTime()) {
-        qWarning() << "User currently in DnD mode" << m_userId << m_username << force;
+        qCWarning(lcSlackUser) << "User currently in DnD mode" << m_userId << m_username << force;
         return;
     }
     m_presence = presence;
@@ -344,7 +355,7 @@ void SlackUser::setSnoozeEnds(const QDateTime &snoozeEnds)
     qint64 _msecs = QDateTime::currentDateTime().msecsTo(snoozeEnds);
     if (_msecs > 0) {
         QTimer::singleShot(_msecs, this, [this] {
-            qDebug() << "User DnD timer expired" << username();
+            qCDebug(lcSlackUser) << "User DnD timer expired" << username();
             m_snoozeEnds = QDateTime();
             this->setPresence(SlackUser::Active, true);
         });
@@ -383,7 +394,7 @@ QVariant UsersModel::data(const QModelIndex &index, int role) const
     case FullName:
         return u ? u->fullName() : QString();
     default:
-        qWarning() << "Invalid role" << role;
+        qCWarning(lcUsersModel) << "Invalid role" << role;
         return QVariant();
     }
 }
@@ -403,21 +414,22 @@ QPointer<SlackUser> UsersModel::updateUser(const QJsonObject &userData)
     const QString& userId = userData.value(QStringLiteral("id")).toString();
     QPointer<SlackUser> _user = m_users.value(userId);
     if (_user.isNull()) {
-        qWarning() << "no user found for" << userId << "adding new one";
+        qCWarning(lcUsersModel) << "no user found for" << userId << "adding new one";
         addUser(userData);
         _user = m_users.value(userId);
     } else {
+        const QString previousBotId = _user->botId();
         _user->setData(userData);
+        if (!previousBotId.isEmpty() && previousBotId != _user->botId())
+            m_botUserIds.remove(previousBotId);
+        if (!_user->botId().isEmpty())
+            m_botUserIds.insert(_user->botId(), userId);
     }
     if (_user.isNull()) {
-        qWarning() << "still no user found for" << userId;
+        qCWarning(lcUsersModel) << "still no user found for" << userId;
         return _user;
     }
-    QString _id = _user->userId();
-    if (_user->isBot()) {
-        _id = _user->botId();
-    }
-    int row  = m_userIds.indexOf(_id);
+    int row = m_userIds.indexOf(userId);
     QModelIndex index = QAbstractListModel::index(row, 0,  QModelIndex());
     emit dataChanged(index, index, roleNames().keys().toVector());
     //qDebug() << "updated user" << _user->userId() << _user->username();// << _user;
@@ -430,7 +442,9 @@ void UsersModel::addUser(SlackUser *user)
         return;
     }
     user->moveToThread(qApp->thread());
-    const QString key = (user->isBot() && !user->botId().isEmpty()) ? user->botId() : user->userId();
+    const QString key = user->userId().isEmpty() ? user->botId() : user->userId();
+    if (!user->botId().isEmpty())
+        m_botUserIds.insert(user->botId(), key);
     int row = m_userIds.indexOf(key);
     if (row >= 0) {
         QPointer<SlackUser> existing = m_users.value(key);
@@ -474,7 +488,9 @@ void UsersModel::addUsers(const QList<QPointer<SlackUser>>& users, bool last)
         if (user.isNull()) {
             continue;
         }
-        const QString key = (user->isBot() && !user->botId().isEmpty()) ? user->botId() : user->userId();
+        const QString key = user->userId().isEmpty() ? user->botId() : user->userId();
+        if (!user->botId().isEmpty())
+            m_botUserIds.insert(user->botId(), key);
         if (m_users.contains(key)) {
             QPointer<SlackUser> existing = m_users.value(key);
             if (!existing.isNull() && existing.data() != user.data()) {
@@ -514,15 +530,16 @@ void UsersModel::addUsers(const QList<QPointer<SlackUser>>& users, bool last)
 
     if (last) {
         m_addingUsers = false;
-        qDebug() << "added users" << m_userIds.count() << m_users.count();
+        qCDebug(lcUsersModel) << "added users" << m_userIds.count() << m_users.count();
     }
 }
 
 QPointer<SlackUser> UsersModel::user(const QString &id)
 {
-//    if (m_addingUsers) {
-//        qWarning() << "NOT ALL USERS ADDED!";
-//    }
+    // Conversations reference U IDs while legacy bot messages can reference B IDs.
+    const auto bot = m_botUserIds.constFind(id);
+    if (bot != m_botUserIds.constEnd())
+        return m_users.value(bot.value());
     createAndRequestInfo(id);
     return m_users.value(id);
 }
@@ -583,7 +600,7 @@ void UsersModel::clearSelections()
         if (!user.isNull()) {
             user->setSelected(false);
         } else {
-            qWarning() << "null user in the model" << userId;
+            qCWarning(lcUsersModel) << "null user in the model" << userId;
         }
     }
     m_selected = false;

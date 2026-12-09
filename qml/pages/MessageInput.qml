@@ -35,8 +35,9 @@ ColumnLayout {
     signal upPressed()
 
     Layout.fillWidth: true
-    Layout.leftMargin: Theme.paddingLarge / 2
-    Layout.rightMargin: Theme.paddingLarge / 2
+    Layout.leftMargin: 16
+    Layout.rightMargin: 16
+    Layout.bottomMargin: 16
     spacing: 4
 
     onFocusChanged: if (focus) { messageInput.forceActiveFocus() }
@@ -279,7 +280,7 @@ ColumnLayout {
         id: composerCard
         Layout.fillWidth: true
         implicitHeight: composerContent.implicitHeight + 2
-        radius: 8
+        radius: 10
         color: Qt.rgba(window.palette.windowText.r, window.palette.windowText.g, window.palette.windowText.b, 0.04)
         border.width: dropArea.containsDrag ? 2 : 1
         border.color: dropArea.containsDrag
@@ -380,7 +381,6 @@ ColumnLayout {
                     ComposerToolbarButton {
                         text: "B"
                         boldLabel: true
-                        iconSize: 14
                         active: composer.bold
                         tooltipText: qsTr("Bold (Ctrl+B)")
                         onClicked: {
@@ -392,7 +392,6 @@ ColumnLayout {
                     ComposerToolbarButton {
                         text: "I"
                         italicLabel: true
-                        iconSize: 14
                         active: composer.italic
                         tooltipText: qsTr("Italic (Ctrl+I)")
                         onClicked: {
@@ -404,7 +403,6 @@ ColumnLayout {
                     ComposerToolbarButton {
                         text: "U"
                         underlineLabel: true
-                        iconSize: 14
                         active: composer.underline
                         tooltipText: qsTr("Underline (Ctrl+U)")
                         onClicked: {
@@ -416,7 +414,6 @@ ColumnLayout {
                     ComposerToolbarButton {
                         text: "S"
                         strikeoutLabel: true
-                        iconSize: 14
                         active: composer.strikeout
                         tooltipText: qsTr("Strikethrough (Ctrl+Shift+X)")
                         onClicked: {
@@ -651,7 +648,6 @@ ColumnLayout {
                     // Inline code </>
                     ComposerToolbarButton {
                         text: "</>"
-                        iconSize: 12
                         boldLabel: true
                         active: composer.inlineCode
                         tooltipText: qsTr("Code (Ctrl+Shift+C)")
@@ -777,8 +773,8 @@ ColumnLayout {
                     persistentSelection: true
                     leftPadding: 12
                     rightPadding: 12
-                    topPadding: 8
-                    bottomPadding: 8
+                    topPadding: 11
+                    bottomPadding: 11
                     font.pixelSize: Theme.fontSizeLarge
                     background: Item {}
 
@@ -1120,7 +1116,6 @@ ColumnLayout {
                     id: plusButton
                     circular: true
                     text: "+"
-                    iconSize: 18
                     tooltipText: qsTr("Attach image, video, or file")
                     onClicked: attachMenu.open()
 
@@ -1157,7 +1152,6 @@ ColumnLayout {
                 // Aa formatting toolbar toggle
                 ComposerToolbarButton {
                     text: "Aa"
-                    iconSize: 13
                     underlineLabel: messageInputColumn.showFormattingBar
                     active: messageInputColumn.showFormattingBar
                     tooltipText: messageInputColumn.showFormattingBar
@@ -1216,7 +1210,6 @@ ColumnLayout {
                 // @ mention button
                 ComposerToolbarButton {
                     text: "@"
-                    iconSize: 15
                     tooltipText: qsTr("Mention someone")
                     onClicked: {
                         composer.insertTextAtCursor("@")
@@ -1403,12 +1396,12 @@ ColumnLayout {
 
                 // Slack-style Send Split Button
                 Rectangle {
-                    Layout.preferredHeight: 28
+                    Layout.preferredHeight: 32
                     Layout.preferredWidth: sendRow.implicitWidth
-                    radius: 5
+                    radius: 6
                     color: messageInputColumn.hasContent
                            ? (sendBtn.hovered ? "#148567" : "#007a5a")
-                           : "transparent"
+                           : (Theme.dark(window.palette) ? "#3a3c40" : "#dadce0")
 
                     RowLayout {
                         id: sendRow
@@ -1418,7 +1411,7 @@ ColumnLayout {
                         AbstractButton {
                             id: sendBtn
                             implicitWidth: 34
-                            implicitHeight: 28
+                            implicitHeight: 32
                             enabled: messageInputColumn.hasContent
                             hoverEnabled: true
                             focusPolicy: Qt.NoFocus
@@ -1472,7 +1465,7 @@ ColumnLayout {
                         AbstractButton {
                             id: sendOptionsBtn
                             implicitWidth: 22
-                            implicitHeight: 28
+                            implicitHeight: 32
                             hoverEnabled: true
                             focusPolicy: Qt.NoFocus
                             ToolTip.visible: hovered

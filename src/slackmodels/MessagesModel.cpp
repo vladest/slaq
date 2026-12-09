@@ -1,3 +1,4 @@
+#include <QLoggingCategory>
 #include <QDebug>
 #include <QJsonObject>
 #include <QJsonDocument>
@@ -13,6 +14,9 @@
 #include "imagescache.h"
 #include "slacksecurity.h"
 #include "debugblock.h"
+
+Q_STATIC_LOGGING_CATEGORY(lcMessageListModel, "slaq.MessageListModel")
+Q_STATIC_LOGGING_CATEGORY(lcReaction, "slaq.Reaction")
 
 static const QRegularExpression &newUserPattern() {
     static const QRegularExpression re(QStringLiteral("<@([A-Z0-9]+)\\|([^>]+)>"));
@@ -48,13 +52,13 @@ QVariant MessageListModel::data(const QModelIndex &index, int role) const
 
     int row = index.row();
     if (row >= m_messages.count() || row < 0) {
-        qWarning() << "message Invalid row" << row;
+        qCWarning(lcMessageListModel) << "message Invalid row" << row;
         return QVariant();
     }
 
     Message* message = m_messages.at(row);
     if (message == nullptr) {
-        qWarning() << "No message for row" << row;
+        qCWarning(lcMessageListModel) << "No message for row" << row;
         return QVariant();
     }
 
@@ -122,7 +126,7 @@ QVariant MessageListModel::data(const QModelIndex &index, int role) const
     case ThreadTs:
         return message->thread_ts;
     default:
-        qWarning() << "Unhandled role" << role;
+        qCWarning(lcMessageListModel) << "Unhandled role" << role;
         return QVariant();
     }
 }
@@ -187,7 +191,7 @@ MessageListModel *MessageListModel::createThread(Message *parentMessage)
         const int expectedReplies = qMax(parentMessage->replyCount, static_cast<int>(parentMessage->replies.count()));
         if (expectedReplies > parentMessage->messageThread->rowCount(QModelIndex()) - 1
             || parentMessage->messageThread->rowCount(QModelIndex()) == 0) {
-            qDebug() << "requesting data for thread" << parentMessage->thread_ts;
+            qCDebug(lcMessageListModel) << "requesting data for thread" << parentMessage->thread_ts;
             emit fetchMoreMessages(m_channelId, "", "", parentMessage->thread_ts);
         }
         return parentMessage->messageThread.data();
@@ -347,7 +351,7 @@ void MessageListModel::modelDump()
     const QString fileName = QStringLiteral("dump_ch_%1.json").arg(safeChannel);
     QFile dumpFile(fileName);
     if (!dumpFile.open(QIODevice::WriteOnly)) {
-        qWarning() << "Failed to open dump file:" << fileName;
+        qCWarning(lcMessageListModel) << "Failed to open dump file:" << fileName;
         return;
     }
     SlackSecurity::restrictFilePermissions(fileName);
@@ -358,7 +362,7 @@ void MessageListModel::modelDump()
     dumpFile.write(QJsonDocument(msgArray).toJson());
     dumpFile.close();
 #else
-    qDebug() << "Channel dump disabled in release builds";
+    qCDebug(lcMessageListModel) << "Channel dump disabled in release builds";
 #endif
 }
 
@@ -395,7 +399,7 @@ void MessageListModel::preprocessMessage(Message *message)
             || (!message->user.isNull() && (message->user_id != message->user->userId()))) {
         message->user = m_usersModel->user(message->user_id);
         if (message->user.isNull()) {
-            qWarning() << "user is null for " << message->user_id << message->userName << m_usersModel->users().count();
+            qCWarning(lcMessageListModel) << "user is null for " << message->user_id << message->userName << m_usersModel->users().count();
             //try to construct user from message
             if (!message->user_id.isEmpty()) {
                 QPointer<::SlackUser> _user = new ::SlackUser(message->user_id, message->userName, nullptr);
@@ -430,7 +434,7 @@ QString MessageListModel::latestMessageTs() const
 int MessageListModel::countUnread(quint64 lastRead)
 {
     if (lastRead == 0) {
-        qWarning("last read not defined!");
+        qCWarning(lcMessageListModel, "last read not defined!");
         return 0;
     }
     QMutexLocker locker(&m_modelMutex);
@@ -483,7 +487,7 @@ void MessageListModel::usersModelChanged(const QModelIndex &topLeft, const QMode
 {
     Q_UNUSED(bottomRight) //TODO: ??
     if (roles.isEmpty()) {
-        qWarning() << __PRETTY_FUNCTION__ << "roles are empty";
+        qCWarning(lcMessageListModel) << __PRETTY_FUNCTION__ << "roles are empty";
         return;
     }
     ::SlackUser* _user = qvariant_cast<::SlackUser*>(m_usersModel->data(topLeft, roles.at(0)));
@@ -635,7 +639,7 @@ void MessageListModel::updateMessage(Message *message, bool replace)
                 if (message->user.isNull()) {
                     message->user = m_usersModel->user(message->user_id);
                     if (message->user.isNull()) {
-                        qWarning() << __PRETTY_FUNCTION__ << "user is null for " << message->user_id;
+                        qCWarning(lcMessageListModel) << __PRETTY_FUNCTION__ << "user is null for " << message->user_id;
                     }
                 }
                 _index_to_replace = i;
@@ -661,7 +665,7 @@ void MessageListModel::updateMessage(Message *message, bool replace)
     }
 
     if (_index_to_replace >= 0) {
-        qDebug() << "updating message:" << message->toJson() << message->user_id << oldmessage << _index_to_replace << replace;
+        qCDebug(lcMessageListModel) << "updating message:" << message->toJson() << message->user_id << oldmessage << _index_to_replace << replace;
         updateReactionUsers(message);
         Message *toDelete = nullptr;
         if (replace) {
@@ -723,8 +727,8 @@ void MessageListModel::findNewUsers(QString& message)
 void MessageListModel::addMessages(const QList<Message*> &messages, bool hasMore,
                                    const QString& threadTs, bool isThread)
 {
-    DEBUG_BLOCK;
-    qDebug() << "Adding" << messages.count() << "messages" << QThread::currentThreadId() <<
+    DEBUG_BLOCK(lcMessageListModel);
+    qCDebug(lcMessageListModel) << "Adding" << messages.count() << "messages" << QThread::currentThreadId() <<
                 hasMore << threadTs << isThread;
 
 
@@ -814,7 +818,7 @@ void MessageListModel::requestMissedMessages()
     if (m_messages.isEmpty()) {
         emit fetchMoreMessages(m_channelId, "", "", "");
     } else {
-        qDebug() << "called fetch more" << m_messages.last()->ts << m_messages.first()->ts;
+        qCDebug(lcMessageListModel) << "called fetch more" << m_messages.last()->ts << m_messages.first()->ts;
         emit fetchMoreMessages(m_channelId, "", m_messages.first()->ts, "");
     }
 }
@@ -828,7 +832,7 @@ void MessageListModel::fetchMore(const QModelIndex &parent)
     if (m_messages.isEmpty()) {
         emit fetchMoreMessages(m_channelId, "", "", "");
     } else {
-        qDebug() << "called fetch more" << m_messages.last()->ts << m_messages.first()->ts;
+        qCDebug(lcMessageListModel) << "called fetch more" << m_messages.last()->ts << m_messages.first()->ts;
         emit fetchMoreMessages(m_channelId, m_messages.last()->ts, "", "");
     }
 }
@@ -1157,7 +1161,7 @@ void Reaction::setData(const QJsonObject &data)
     }
     m_emojiInfo = ImagesCache::instance()->getEmojiInfo(m_name);
     if (m_emojiInfo == nullptr) {
-        qWarning() << "Cant find emoji info for name" << m_name;
+        qCWarning(lcReaction) << "Cant find emoji info for name" << m_name;
     }
 
     const QJsonArray usersList = data[QStringLiteral("users")].toArray();
