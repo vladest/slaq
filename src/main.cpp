@@ -45,7 +45,8 @@ int main(int argc, char *argv[])
 //    qputenv("GST_DEBUG_FILE", "gst_debug.log");
 
     QApplication app(argc, argv);
-    QApplication::setWheelScrollLines(6);
+
+    app.setWindowIcon(QIcon(QStringLiteral(":/icons/app_icon.png")));
 
     app.setOrganizationName(QStringLiteral("Slaq"));
     app.setApplicationName(QStringLiteral("Slaq"));

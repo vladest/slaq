@@ -22,14 +22,11 @@ ApplicationWindow {
     palette.text: foregroundColor
     palette.buttonText: foregroundColor
     palette.base: Material.theme === Material.Dark ? "#232529" : "#ffffff"
-    property bool appSuspended: Qt.application.state === Qt.ApplicationSuspended
+    property bool appSuspended: Application.state === Qt.ApplicationSuspended
     visible: !appSuspended
     width: Screen.desktopAvailableWidth
     height: Screen.desktopAvailableHeight
 
-    onPaletteChanged: {
-        console.log("on palette changed")
-    }
 
     property alias teamsSwipe: teamsSwipe
     property alias emojiSelector: emojiSelector
@@ -73,13 +70,9 @@ ApplicationWindow {
     Platform.SystemTrayIcon {
         id: trayIcon
         visible: available
-        icon.source: window.totalUnreadChannelMessages > 0 && window.totalUnreadIMMessages > 0 ?
-                         "qrc:/icons/slaq_ch_im.png" :
-                         (window.totalUnreadChannelMessages > 0 ?
-                              "qrc:/icons/slaq_ch.png" :
-                              (window.totalUnreadIMMessages > 0 ?
-                                   "qrc:/icons/slaq_im.png" :
-                                   "qrc:/icons/slaq.png"))
+        icon.source: window.totalUnreadIMMessages > 0 ? "qrc:/icons/notification_bar_icon_dm.png" :
+                         (window.totalUnreadChannelMessages > 0 ? "qrc:/icons/notification_bar_icon_ch.png" :
+                                   "qrc:/icons/notification_bar_icon.png")
 
         onActivated: {
             if (window.visible) {

@@ -76,5 +76,10 @@
         <file>qml/components/LinkInsertPopup.qml</file>
         <file>qml/dialogs/EditMessageDialog.qml</file>
         <file>qml/components/SlaqTextTooltips.qml</file>
+        <file>icons/notification_bar_icon.png</file>
+        <file>icons/notification_bar_icon_ch.png</file>
+        <file>icons/notification_bar_icon_dm.png</file>
+        <file>icons/app_icon.ico</file>
+        <file>icons/app_icon.png</file>
     </qresource>
 </RCC>
