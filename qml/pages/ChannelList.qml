@@ -10,7 +10,6 @@ import com.iskrembilen 1.0
 Page {
     id: channelsList
 
-
     spacing: 5
     property User selfUser: null
     title: teamRoot.title

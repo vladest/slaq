@@ -121,43 +121,26 @@ ColumnLayout {
             implicitHeight: Theme.itemSize
             text: UserObject.username + " ( "+ UserObject.fullName +" )"
             checkState: UserObject.selected ? Qt.Checked : Qt.Unchecked
-            indicator: Item {
-                implicitWidth: Theme.itemSize
-                implicitHeight: Theme.itemSize
-                x: delegate.width - width - delegate.rightPadding
-                visible: delegate.checked
-                y: delegate.topPadding + delegate.availableHeight / 2 - height / 2
-                EmojiButton {
-                    background: Item {}
-                    anchors.centerIn: parent
-                    font.pixelSize: Theme.itemSize/2
-                    text: "🗸"
-                }
-            }
-
-            spacing: Theme.paddingMedium
-            padding: delegate.height/2 + Theme.paddingMedium
-            icon.color: "transparent"
-            icon.source: UserObject != null && UserObject.avatarUrl.toString().length > 0 ? "image://emoji/slack/" + UserObject.avatarUrl : ""
             width: usersListView.width
-            Image {
-                id: image
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.left: parent.left
-                sourceSize: Qt.size(delegate.height/2, delegate.height/2)
-                source: {
-                    var presence = UserObject.presence
-                    if (presence == User.Away) {
-                        return "qrc:/icons/away-icon.png";
-                    } else if (presence == User.Dnd) {
-                        return "qrc:/icons/dnd-icon.png";
-                    } else if (presence == User.Active) {
-                        return "qrc:/icons/active-icon.png";
-                    }
-                    return "qrc:/icons/offline-icon.png";
+            padding: 4
+            leftPadding: 8
+            rightPadding: 8
+            spacing: 8
+
+            indicator: null
+            contentItem: RowLayout {
+                spacing: delegate.spacing
+                UserPresenceAvatar { user: UserObject }
+                Label {
+                    Layout.fillWidth: true
+                    text: delegate.text
+                    elide: Text.ElideRight
+                }
+                Label {
+                    opacity: delegate.checked ? 1 : 0
+                    text: "✓"
                 }
             }
-
             onClicked: {
                 proxyModel.sourceModel.setSelected(proxyModel.mapToSource(index))
             }

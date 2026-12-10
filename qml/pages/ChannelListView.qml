@@ -192,38 +192,10 @@ ListView {
                     symbol: model.Type === ChatsModel.MultiUserConversation ? "members" : model.IsPrivate ? "lock" : "hash"
                     stroke: delegate.highlighted || delegate.hasUnread ? Theme.primary(window.palette) : Theme.secondary(window.palette)
                 }
-                Item {
+                UserPresenceAvatar {
                     visible: model.Type === ChatsModel.Conversation
-                    Layout.preferredWidth: 22
-                    Layout.preferredHeight: 22
-                    RoundedAvatar {
-                        anchors.fill: parent
-                        radius: 5
-                        name: model.Name || model.Id
-                        source: model.DirectUser && model.DirectUser.avatarUrl.toString()
-                                ? "image://emoji/slack/" + model.DirectUser.avatarUrl : ""
-                    }
-                    Rectangle {
-                        readonly property int presence: model.DirectUser ? model.DirectUser.presence : User.Unknown
-                        visible: model.Section !== qsTr("Apps") &&
-                                 (presence === User.Active || presence === User.Away || presence === User.Dnd)
-                        anchors.right: parent.right
-                        anchors.bottom: parent.bottom
-                        width: 9
-                        height: 9
-                        radius: width / 2
-                        border.width: 1
-                        border.color: window.palette.window
-                        color: presence === User.Active ? "#2bac76" : presence === User.Dnd ? "#d95865" : Theme.secondary(window.palette)
-                        Rectangle {
-                            anchors.centerIn: parent
-                            visible: parent.presence !== User.Active
-                            width: 5
-                            height: parent.presence === User.Away ? 5 : 1
-                            radius: height / 2
-                            color: window.palette.window
-                        }
-                    }
+                    user: model.DirectUser
+                    name: model.Name || model.Id
                 }
 
                 Label {
