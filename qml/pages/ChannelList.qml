@@ -96,6 +96,18 @@ Page {
             ToolButton {
                 Layout.preferredWidth: 28
                 Layout.preferredHeight: 28
+                text: "+"
+                Accessible.name: qsTr("New direct message")
+                ToolTip.visible: hovered
+                ToolTip.text: Accessible.name
+                onClicked: {
+                    teamRoot.chatSelect.state = "users"
+                    teamRoot.chatSelect.open()
+                }
+            }
+            ToolButton {
+                Layout.preferredWidth: 28
+                Layout.preferredHeight: 28
                 Accessible.name: qsTr("Shared files")
                 ToolTip.visible: hovered
                 ToolTip.text: Accessible.name
@@ -113,7 +125,7 @@ Page {
         filterPattern: conversationFilter.text.trim().replace(/^#/, "")
         sourceModel: channelModel
         filters: SFPM.ValueFilter {
-            roleName: "IsOpen"
+            roleName: "SidebarVisible"
             value: true
         }
     }
@@ -151,6 +163,7 @@ Page {
 
     ChannelListView {
         model: openChannelsProxy
+        searching: openChannelsProxy.filterPattern.length > 0
         anchors.top: huddlesSection.bottom
         anchors.bottom: parent.bottom
         anchors.left: parent.left

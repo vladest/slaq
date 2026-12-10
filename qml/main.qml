@@ -96,6 +96,8 @@ ApplicationWindow {
         property bool unloadViewOnTeamSwitch: false
         property bool desktopNotificationsEnabled: true
         property int notificationDelaySeconds: 3
+        property int sidebarInactivityDays: 30
+        property int profileHoverDelaySeconds: 2
         property bool cacheSlackImages: true
         // 0 = Inline player (QtMultimedia + yt-dlp), 1 = Floating WebView player
         property int youtubePlaybackMode: 0

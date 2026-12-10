@@ -69,8 +69,9 @@ QString ChatsModel::getSectionName(Chat* chat) const {
         return tr("Channels");
 
     case Conversation:
-    case MultiUserConversation:
         return tr("Direct messages");
+    case MultiUserConversation:
+        return tr("Group direct messages");
     }
     return tr("Other");
 }
@@ -151,6 +152,13 @@ QVariant ChatsModel::data(const QModelIndex &index, int role) const
         return chat->isPrivate || chat->type == Group;
     case IsStarred:
         return m_starred.contains(chat->id);
+    case SidebarVisible:
+        if (!chat->isOpen)
+            return false;
+        if (chat->type != Conversation && chat->type != MultiUserConversation)
+            return true;
+        return isAppConversation(chat) || m_starred.contains(chat->id)
+               || chat->lastMessageTime > 0 || data(index, HasUnreads).toBool();
     case IsOpen:
         return chat->isOpen;
     case IsGeneral:
@@ -203,6 +211,12 @@ QVariant ChatsModel::data(const QModelIndex &index, int role) const
         return QVariant::fromValue(chat->messagesModel.data());
     case Section:
         return getSectionName(chat);
+    case LastActivitySeconds:
+        // When Slack omits latest, a fully read conversation's read cursor
+        // is our best activity estimate. Keep unknown conversations visible.
+        if (chat->lastMessageTime)
+            return qMax(chat->lastMessageTime, chat->lastRead()) >> 32;
+        return data(index, HasUnreads).toBool() ? quint64(0) : chat->lastRead() >> 32;
     case LastUpdated:
         return chat->lastUpdated;
     default:
@@ -222,6 +236,7 @@ QHash<int, QByteArray> ChatsModel::roleNames() const
     names[DirectUser] = "DirectUser";
     names[IsPrivate] = "IsPrivate";
     names[IsStarred] = "IsStarred";
+    names[SidebarVisible] = "SidebarVisible";
     names[IsOpen] = "IsOpen";
     names[IsGeneral] = "IsGeneral";
     names[LastRead] = "LastRead";
@@ -235,6 +250,7 @@ QHash<int, QByteArray> ChatsModel::roleNames() const
     names[Presence] = "Presence";
     names[PresenceIcon] = "PresenceIcon";
     names[Section] = "Section";
+    names[LastActivitySeconds] = "LastActivitySeconds";
     names[LastUpdated] = "LastUpdated";
     return names;
 
@@ -302,7 +318,6 @@ QString ChatsModel::doAddChat(Chat *chat)
             chat->membersModel->addUser(_user);
             chat->name = _user->fullName().isEmpty() ? _user->username() : _user->fullName();
         }
-        chat->isOpen = true;
     }
 
     if (chat->name.startsWith("mpdm")) {
@@ -423,6 +438,7 @@ void ChatsModel::chatChanged(Chat *chat, bool resort)
     }
     //check if new chat instance to replace then delete old one
     if (m_chats.value(chat->id) != chat) {
+        chat->lastMessageTime = qMax(chat->lastMessageTime, m_chats.value(chat->id)->lastMessageTime);
         m_chats.value(chat->id)->deleteLater();
     }
     m_chats[chat->id] = chat;
@@ -444,7 +460,7 @@ void ChatsModel::setStarredConversations(const QSet<QString> &ids)
     for (const QString &id : changed) {
         const int row = m_rowById.value(id, -1);
         if (row >= 0)
-            emit dataChanged(index(row), index(row), {Section, IsStarred});
+            emit dataChanged(index(row), index(row), {Section, IsStarred, SidebarVisible});
     }
 }
 
@@ -478,6 +494,9 @@ void ChatsModel::sortChats()
         if (lhsIsChannel != rhsIsChannel) {
             return lhsIsChannel;
         }
+
+        if (!m_starred.contains(lhsId) && lhs->type != rhs->type && !lhsIsChannel)
+            return lhs->type == Conversation;
 
         const QString lhsName = lhs->readableName.isEmpty() ? lhs->name : lhs->readableName;
         const QString rhsName = rhs->readableName.isEmpty() ? rhs->name : rhs->readableName;
@@ -527,18 +546,15 @@ void ChatsModel::touchChat(const QString &channelId, quint64 ts)
         return;
     }
     Chat *c = chat(channelId);
-    if (c == nullptr) {
+    if (!c || ts <= c->lastMessageTime)
         return;
-    }
-    if (ts > c->lastUpdated) {
-        c->lastUpdated = ts;
-        const int row = m_rowById.value(channelId, -1);
-        if (row >= 0) {
-            const QModelIndex idx = QAbstractListModel::index(row, 0, QModelIndex());
-            emit dataChanged(idx, idx, {LastUpdated});
-        }
+    const bool resort = ts > c->lastUpdated;
+    c->lastMessageTime = ts;
+    c->lastUpdated = qMax(c->lastUpdated, ts);
+    const QModelIndex idx = index(m_rowById.value(channelId));
+    emit dataChanged(idx, idx, {LastUpdated, LastActivitySeconds, SidebarVisible});
+    if (resort)
         sortChats();
-    }
 }
 
 void ChatsModel::setPresence(const QStringList &users, const QString &presence,
@@ -674,7 +690,7 @@ void Chat::setData(const QJsonObject &data, const ChatsModel::ChatType type_)
     const QJsonValue& isOpenVal = data.value(QStringLiteral("is_open"));
     if (!isOpenVal.isUndefined())
         isOpen = isOpenVal.toBool();
-    if (isOpen == false) {
+    else {
         const QJsonValue& isMemberVal = data.value(QStringLiteral("is_member"));
         if (!isMemberVal.isUndefined())
             isOpen = isMemberVal.toBool();
@@ -721,9 +737,11 @@ void Chat::setData(const QJsonObject &data, const ChatsModel::ChatType type_)
         }
     }
 
-    const QString latestTsStr = data.value(QStringLiteral("latest")).toObject().value(QStringLiteral("ts")).toString();
+    const QString latestTsStr = data.value(QStringLiteral("latest")).toString(
+        data.value(QStringLiteral("latest")).toObject().value(QStringLiteral("ts")).toString());
     if (!latestTsStr.isEmpty()) {
         const quint64 latestTs = slackTsToInternalTs(latestTsStr);
+        lastMessageTime = qMax(lastMessageTime, latestTs);
         if (latestTs > lastUpdated) {
             lastUpdated = latestTs;
         }

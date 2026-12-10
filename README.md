@@ -5,6 +5,23 @@ Current implementation of Slaq uses 3x less memory for same teams opened
 
 Based on [Slackfish](https://github.com/markussammallahti/harbour-slackfish).
 
+## Build an Ubuntu package
+
+The CPack DEB build targets Ubuntu 22.04 LTS. From the repository root, pass the
+path to a relocatable Linux Qt 6.12 desktop SDK for your architecture. Install
+the Qt Network Authorization, WebSockets, and Multimedia modules in that SDK.
+
+```sh
+packaging/deb/build.sh ~/Qt/6.12.1/gcc_64
+sudo apt install ./build/deb-jammy/slaq_*.deb
+```
+
+The script builds in Docker using Ubuntu 22.04 and writes the package to
+`build/deb-jammy`. An optional second argument selects another output directory.
+The package includes the desktop launcher, WebKitGTK login helper, and private
+Qt runtime. Apt resolves the system libraries and recommends `yt-dlp` for
+YouTube playback.
+
 ## How to use
 Get latest Qt framework. 
 Minimum required version is Qt 5.12.4 LTS.

@@ -605,6 +605,8 @@ void SlackClientThreadSpawner::onMessageReceived(Message *message)
 
     Chat* chat = _chatsModel->chat(message->channel_id);
     if (chat != nullptr && message->time > 0) {
+        if (chat->type == ChatsModel::Conversation || chat->type == ChatsModel::MultiUserConversation)
+            chat->isOpen = true;
         _chatsModel->touchChat(chat->id, message->time);
     }
 
@@ -680,18 +682,13 @@ void SlackClientThreadSpawner::onMessagesReceived(const QString& channelId, cons
         _lastRead = _chat->lastRead();
     }
 
-    messagesModel->addMessages(messages, hasMore, threadTs);
-    if (threadTs.isEmpty()) {
-        quint64 newestTs = 0;
-        for (const Message *m : messages) {
-            if (m != nullptr && m->time > newestTs) {
-                newestTs = m->time;
-            }
-        }
-        if (newestTs > 0) {
-            _chatsModel->touchChat(channelId, newestTs);
-        }
+    quint64 newestTs = 0;
+    for (const Message *message : messages) {
+        if (message)
+            newestTs = qMax(newestTs, qMax(message->time, message->latestReplyTime));
     }
+    _chatsModel->touchChat(channelId, newestTs);
+    messagesModel->addMessages(messages, hasMore, threadTs);
     qCDebug(lcSlackClientThreadSpawner) << "unread messages" << messagesModel->countUnread(_lastRead);
 }
 
@@ -820,6 +817,7 @@ void SlackClientThreadSpawner::onMessageUpdated(Message *message, bool replace)
         delete message;
         return;
     }
+    _chatsModel->touchChat(message->channel_id, message->latestReplyTime);
     messages->updateMessage(message, replace);
 }
 
@@ -861,7 +859,8 @@ void SlackClientThreadSpawner::onChannelJoined(Chat* chat)
     }
     QString channelId = _chatsModel->addChat(chat);
     connect(chat->messagesModel.data(), &MessageListModel::fetchMoreMessages,
-            _slackClient, &SlackTeamClient::loadMessages, Qt::QueuedConnection);
+            _slackClient, &SlackTeamClient::loadMessages,
+            static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::UniqueConnection));
     emit channelJoined(_slackClient->teamInfo()->teamId(), channelId);
 }
 

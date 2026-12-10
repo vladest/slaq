@@ -40,7 +40,9 @@ public:
         LastUpdated,
         IsStarred,
         IsPrivate,
-        DirectUser
+        DirectUser,
+        LastActivitySeconds,
+        SidebarVisible
     };
 
     enum ChatType {
@@ -152,6 +154,7 @@ public:
     int memberCount = -1;
     QString purpose;
     quint64 creationDate { 0 };
+    quint64 lastMessageTime { 0 };
     quint64 lastUpdated { 0 };
     bool isOpen = false;
     bool isPrivate = false;

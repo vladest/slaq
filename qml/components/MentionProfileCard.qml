@@ -14,8 +14,34 @@ Popup {
     width: Math.min(320, parent.width)
     height: Math.min(parent.height, body.implicitHeight + 2 * padding)
 
+    function requestFor(item, profile, mouseX, mouseY) {
+        if (!profile) {
+            leave(item)
+            return
+        }
+        if (visible && owner === item && user !== profile)
+            dismiss.restart()
+        reveal.sourceItem = item
+        reveal.profile = profile
+        reveal.position = Qt.point(mouseX, mouseY)
+        reveal.restart()
+    }
+
+    Timer {
+        id: reveal
+        property Item sourceItem
+        property User profile
+        property point position
+        interval: settings.profileHoverDelaySeconds * 1000
+        onTriggered: {
+            if (sourceItem && sourceItem.visible && profile)
+                card.showFor(sourceItem, profile, position.x, position.y)
+            sourceItem = null
+            profile = null
+        }
+    }
+
     function showFor(item, profile, mouseX, mouseY) {
-        if (!profile) return
         dismiss.stop()
         owner = item
         user = profile
@@ -28,6 +54,11 @@ Popup {
     }
 
     function leave(item) {
+        if (reveal.sourceItem === item) {
+            reveal.stop()
+            reveal.sourceItem = null
+            reveal.profile = null
+        }
         if (owner === item) dismiss.restart()
     }
     onOwnerChanged: if (!owner && visible) close()

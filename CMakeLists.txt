@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(slaq
-    VERSION 0.0.3.3
+    VERSION 0.1.2
     LANGUAGES C CXX
 )
 
@@ -36,6 +36,8 @@ find_package(Qt6 6.12 REQUIRED COMPONENTS
 )
 
 qt_standard_project_setup(REQUIRES 6.12)
+
+option(SLAQ_PACKAGE_DEB "Build a self-contained Qt runtime for the Linux DEB package" OFF)
 
 option(SLAQ_ENABLE_BREAKPAD "Enable QtBreakpad crash handler" ON)
 
@@ -370,17 +372,19 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_compile_definitions(slaq PRIVATE SLAQ_DESKTOP_DBUS)
 endif()
 
-find_package(Qt6 COMPONENTS WebEngineWidgets QUIET)
-if(Qt6WebEngineWidgets_FOUND)
-    message(STATUS "Slaq: Enabling QtWebEngine embedded login fallback")
-    target_link_libraries(slaq PRIVATE Qt6::WebEngineWidgets)
-    target_compile_definitions(slaq PRIVATE SLAQ_HAS_QTWEBENGINE=1)
+if(NOT SLAQ_PACKAGE_DEB)
+    find_package(Qt6 COMPONENTS WebEngineWidgets QUIET)
+    if(Qt6WebEngineWidgets_FOUND)
+        message(STATUS "Slaq: Enabling QtWebEngine embedded login fallback")
+        target_link_libraries(slaq PRIVATE Qt6::WebEngineWidgets)
+        target_compile_definitions(slaq PRIVATE SLAQ_HAS_QTWEBENGINE=1)
+    endif()
 endif()
 
 # Bundled yt-dlp zipapp built from the third_party/yt-dlp git submodule
 set(SLAQ_YTDLP_SUBMODULE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/yt-dlp")
 set(SLAQ_YTDLP_OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/yt-dlp")
-if(EXISTS "${SLAQ_YTDLP_SUBMODULE_DIR}/yt_dlp/__main__.py")
+if(NOT SLAQ_PACKAGE_DEB AND EXISTS "${SLAQ_YTDLP_SUBMODULE_DIR}/yt_dlp/__main__.py")
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_FOUND)
         message(STATUS "Slaq: Building bundled yt-dlp from third_party/yt-dlp submodule")
@@ -410,9 +414,13 @@ set_target_properties(slaq PROPERTIES
 )
 
 include(GNUInstallDirs)
+set(SLAQ_RUNTIME_DESTINATION "${CMAKE_INSTALL_BINDIR}")
+if(SLAQ_PACKAGE_DEB)
+    include(packaging/deb/CPackDeb.cmake)
+endif()
 install(TARGETS ${SLAQ_INSTALL_TARGETS}
     BUNDLE DESTINATION .
-    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    RUNTIME DESTINATION ${SLAQ_RUNTIME_DESTINATION}
 )
 if(TARGET slaq-yt-dlp)
     install(PROGRAMS "${SLAQ_YTDLP_OUTPUT}"

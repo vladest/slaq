@@ -12,7 +12,7 @@ SlackText {
         const mention = /^slaq:\/\/user\/([UW][A-Z0-9]+)$/.exec(link)
         if (mention && chat) {
             msgToolTip.close()
-            mentionProfileCard.showFor(slaqText, chat.mentionUser(mention[1]), x, y)
+            mentionProfileCard.requestFor(slaqText, chat.mentionUser(mention[1]), x, y)
             return
         }
         mentionProfileCard.leave(slaqText)

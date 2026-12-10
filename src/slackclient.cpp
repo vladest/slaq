@@ -261,7 +261,7 @@ void SlackTeamClient::handleStreamMessage(const QJsonObject& message)
     } else if (type == QStringLiteral("im_created")
                || type == QStringLiteral("channel_created")) {
         createChannelIfNeeded(message.value(QStringLiteral("channel")).toObject());
-    } else if (type == QStringLiteral("im_open") ||
+    } else if (type == QStringLiteral("im_open") || type == QStringLiteral("mpim_open") ||
                type == QStringLiteral("channel_joined") ||
                type == QStringLiteral("group_joined")) {
         const QJsonValue& chan = message.value(QStringLiteral("channel"));
@@ -754,7 +754,7 @@ void SlackTeamClient::parseReactionUpdate(const QJsonObject &message)
 void SlackTeamClient::parseUserDndChange(const QJsonObject& message) {
     QStringList _userIds;
 
-    qCDebug(lcSlackTeamClient).noquote() << "dnd message" << QJsonDocument(message).toJson();
+    //qCDebug(lcSlackTeamClient).noquote() << "dnd message" << QJsonDocument(message).toJson();
     _userIds << message.value(QStringLiteral("user")).toString();
 
     const QJsonObject& dndStatus = message.value(QStringLiteral("dnd_status")).toObject();
@@ -1489,7 +1489,35 @@ void SlackTeamClient::openChat(const QStringList& userIds, const QString& channe
     params.insert(QStringLiteral("return_im"), "true");
 
     QNetworkReply *reply = executePost(QStringLiteral("conversations.open"), params);
-    connect(reply, &QNetworkReply::finished, this, &SlackTeamClient::handleCommonReply);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, userIds] {
+        QJsonObject data = getResult(reply);
+        reply->deleteLater();
+        if (isError(data)) {
+            qCWarning(lcSlackTeamClient) << "Opening direct message failed:" << data.value("error").toString();
+            return;
+        }
+        QJsonObject channel = data.value("channel").toObject();
+        const QString id = channel.value("id").toString();
+        if (id.isEmpty())
+            return;
+        if (!channel.contains("user") && userIds.size() == 1)
+            channel.insert("user", userIds.first());
+        QPointer<SlackTeamClient> self(this);
+        QMetaObject::invokeMethod(qApp, [self, id, channel] {
+            if (!self || !self->m_teamInfo.chats())
+                return;
+            ChatsModel *chats = self->m_teamInfo.chats();
+            Chat *chat = chats->chat(id);
+            if (!chat) {
+                chat = new Chat(channel, id.startsWith('D') ? ChatsModel::Conversation
+                                                            : ChatsModel::MultiUserConversation);
+                QQmlEngine::setObjectOwnership(chat, QQmlEngine::CppOwnership);
+                chats->addChat(chat);
+            }
+            chat->isOpen = true;
+            emit self->channelJoined(chat);
+        });
+    });
 }
 
 void SlackTeamClient::handleCreateChatReply()
@@ -2247,7 +2275,8 @@ void SlackTeamClient::handleConversationsListReply()
             }
             const QJsonObject chatObj = chatValue.toObject();
             chat->setData(chatObj);
-            if (usedUserConversations && chatObj.value(QStringLiteral("is_open")).isUndefined()) {
+            if ((usedUserConversations || chat->type == ChatsModel::Conversation)
+                && chatObj.value(QStringLiteral("is_open")).isUndefined()) {
                 chat->isOpen = true;
             }
             QQmlEngine::setObjectOwnership(chat, QQmlEngine::CppOwnership);
@@ -2397,6 +2426,7 @@ void SlackTeamClient::handleClientCountsReply()
         QString id;
         QString lastRead;
         QString latest;
+        QString updated;
         bool hasUnreads { false };
         int mentionCount { 0 };
         int dmCount { 0 };
@@ -2415,10 +2445,9 @@ void SlackTeamClient::handleClientCountsReply()
             ChannelCountInfo info;
             info.id = id;
             info.lastRead = obj.value(QStringLiteral("last_read")).toString();
-            info.latest = obj.value(QStringLiteral("latest")).toString();
-            if (info.latest.isEmpty()) {
-                info.latest = obj.value(QStringLiteral("updated")).toString();
-            }
+            const auto latest = obj.value(QStringLiteral("latest"));
+            info.latest = latest.toString(latest.toObject().value(QStringLiteral("ts")).toString());
+            info.updated = obj.value(QStringLiteral("updated")).toVariant().toString();
             info.hasUnreads = obj.value(QStringLiteral("has_unreads")).toBool(false);
             info.mentionCount = obj.value(QStringLiteral("mention_count")).toInt(0);
             info.dmCount = obj.value(QStringLiteral("dm_count")).toInt(0);
@@ -2456,13 +2485,21 @@ void SlackTeamClient::handleClientCountsReply()
                 chat->setLastReadData(info.lastRead);
                 changed = true;
             }
-            if (!info.latest.isEmpty()) {
-                const quint64 latestInternal = slackTsToInternalTs(info.latest);
-                if (latestInternal > chat->lastUpdated) {
-                    chat->lastUpdated = latestInternal;
-                    anyOrderChanged = true;
-                    changed = true;
-                }
+            const quint64 latest = slackTsToInternalTs(info.latest);
+            if (latest > chat->lastMessageTime) {
+                chat->lastMessageTime = latest;
+                changed = true;
+            }
+            quint64 updated = latest;
+            if (!updated && !info.updated.isEmpty()) {
+                const quint64 raw = info.updated.toULongLong();
+                updated = raw > 100000000000ULL ? (raw / 1000ULL) << 32
+                                                  : slackTsToInternalTs(info.updated);
+            }
+            if (updated > chat->lastUpdated) {
+                chat->lastUpdated = updated;
+                anyOrderChanged = true;
+                changed = true;
             }
             if (info.isIm) {
                 const int dmUnreads = info.dmCount > 0 ? info.dmCount : info.mentionCount;

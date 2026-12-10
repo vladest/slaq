@@ -7,23 +7,12 @@ HoverHandler {
     enabled: !!user
     cursorShape: Qt.PointingHandCursor
 
-    property Timer delay: Timer {
-        interval: 300
-        onTriggered: {
-            if (hover.hovered && hover.user)
-                mentionProfileCard.showFor(hover.parent, hover.user, hover.point.position.x, hover.point.position.y)
-        }
-    }
-    onHoveredChanged: {
-        if (hovered) {
-            delay.restart()
-        } else {
-            delay.stop()
-            mentionProfileCard.leave(parent)
-        }
-    }
-    onUserChanged: {
+    function updateCard() {
         if (hovered && user)
-            delay.restart()
+            mentionProfileCard.requestFor(parent, user, point.position.x, point.position.y)
+        else
+            mentionProfileCard.leave(parent)
     }
+    onHoveredChanged: updateCard()
+    onUserChanged: if (hovered) updateCard()
 }

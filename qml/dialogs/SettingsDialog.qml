@@ -26,6 +26,8 @@ LazyLoadDialog {
         onAboutToShow: {
             notificationsCheck.checked = settings.desktopNotificationsEnabled
             notificationDelay.value = settings.notificationDelaySeconds
+            inactivityDays.value = settings.sidebarInactivityDays
+            profileHoverDelay.value = settings.profileHoverDelaySeconds
         }
 
         footer: RowLayout {
@@ -54,6 +56,8 @@ LazyLoadDialog {
                     settings.youtubePlaybackMode = youtubePlaybackBox.currentIndex
                     settings.desktopNotificationsEnabled = notificationsCheck.checked
                     settings.notificationDelaySeconds = notificationDelay.value
+                    settings.sidebarInactivityDays = inactivityDays.value
+                    settings.profileHoverDelaySeconds = profileHoverDelay.value
                     settings.sync()
                     slackOAuth.clientId = oauthClientIdField.text
                     slackOAuth.clientSecret = oauthClientSecretField.text
@@ -131,6 +135,30 @@ LazyLoadDialog {
                         if (themeIndex !== -1)
                             currentIndex = themeIndex
                     }
+                }
+            }
+            RowLayout {
+                Label { text: qsTr("User info card hover delay (seconds)") }
+                SpinBox {
+                    id: profileHoverDelay
+                    from: 0
+                    to: 60
+                    editable: true
+                    Accessible.name: qsTr("User info card hover delay in seconds")
+                }
+            }
+            GroupBox {
+                title: qsTr("Conversation sidebar")
+                ColumnLayout {
+                    Label { text: qsTr("Hide after this many days of inactivity") }
+                    SpinBox {
+                        id: inactivityDays
+                        from: 0
+                        to: 3650
+                        editable: true
+                        Accessible.name: qsTr("Days of inactivity")
+                    }
+                    Label { text: qsTr("Set to 0 to show all conversations.") }
                 }
             }
             GroupBox {
