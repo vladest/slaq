@@ -12,9 +12,8 @@ ListView {
     id: listView
 
     required property bool searching
-    property double nowSeconds: Date.now() / 1000
     readonly property double cutoff: settings.sidebarInactivityDays > 0 && !searching
-                                     ? nowSeconds - settings.sidebarInactivityDays * 86400 : 0
+                                     ? navigationState.currentTime.getTime() / 1000 - settings.sidebarInactivityDays * 86400 : 0
     property var expandedSections: ({})
     property var inactiveCounts: ({})
 
@@ -45,14 +44,6 @@ ListView {
         function onCountChanged() { listView.scheduleCounts() }
         function onModelReset() { listView.scheduleCounts() }
     }
-    Timer {
-        interval: 60000
-        running: listView.visible && settings.sidebarInactivityDays > 0
-        repeat: true
-        onTriggered: listView.nowSeconds = Date.now() / 1000
-    }
-    onVisibleChanged: if (visible) nowSeconds = Date.now() / 1000
-
     ScrollBar.vertical: ModernScrollBar { }
 
     function setIndex(ind) {

@@ -96,6 +96,7 @@ ApplicationWindow {
         property bool unloadViewOnTeamSwitch: false
         property bool desktopNotificationsEnabled: true
         property int notificationDelaySeconds: 3
+        property int channelListWidth: 200
         property int sidebarInactivityDays: 30
         property int profileHoverDelaySeconds: 2
         property bool cacheSlackImages: true

@@ -434,7 +434,7 @@ MouseArea {
 
                 Label {
                     id: lastReply
-                    text: repliesBar.visible ? navigationState.lastReplyTime(model.ThreadLatestReplyTime) : ""
+                    text: repliesBar.visible ? navigationState.lastReplyTime(model.ThreadLatestReplyTime, navigationState.currentTime) : ""
                     visible: text.length > 0
                     width: Math.min(implicitWidth, repliesRow.width)
                     elide: Text.ElideRight

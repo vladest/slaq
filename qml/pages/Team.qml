@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
-import QtQuick.Layouts
 import com.iskrembilen 1.0
 
 import "."
@@ -87,19 +86,41 @@ Page {
         }
     }
 
-    RowLayout {
+    SplitView {
+        id: conversationSplit
         anchors.fill: parent
-        spacing: Theme.paddingMedium
+        readonly property int handleWidth: 8
+        readonly property real paneSpace: Math.max(0, width - handleWidth)
+        onResizingChanged: {
+            if (!resizing) {
+                settings.channelListWidth = Math.round(channelsList.width)
+                // Dragging assigns a preferred width. Follow the shared setting again.
+                channelsList.SplitView.preferredWidth = Qt.binding(() => settings.channelListWidth)
+            }
+        }
+
+        handle: Item {
+            id: divider
+            implicitWidth: conversationSplit.handleWidth
+            Rectangle {
+                anchors.centerIn: parent
+                height: parent.height
+                width: divider.SplitHandle.hovered || divider.SplitHandle.pressed ? 3 : 1
+                color: divider.SplitHandle.hovered || divider.SplitHandle.pressed
+                       ? teamRoot.palette.highlight : Theme.divider(teamRoot.palette)
+            }
+        }
         ChannelList {
             id: channelsList
-            Layout.fillHeight: true
-            Layout.minimumWidth: 200
+            SplitView.minimumWidth: Math.min(160, conversationSplit.paneSpace / 2)
+            SplitView.preferredWidth: settings.channelListWidth
+            SplitView.maximumWidth: conversationSplit.paneSpace - pageStack.SplitView.minimumWidth
         }
 
         Loader {
             id: pageStack
-            Layout.fillHeight: true
-            Layout.fillWidth: true
+            SplitView.fillWidth: true
+            SplitView.minimumWidth: Math.min(320, conversationSplit.paneSpace / 2)
             active: false
             asynchronous: true
             sourceComponent: Channel {}

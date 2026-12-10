@@ -2,6 +2,19 @@
 #include "QQmlObjectListModel.h"
 #include "teaminfo.h"
 
+#include <QTimer>
+#include <chrono>
+
+NavigationState::NavigationState() : m_currentTime(QDateTime::currentDateTime())
+{
+    auto *timer = new QTimer(this);
+    connect(timer, &QTimer::timeout, this, [this] {
+        m_currentTime = QDateTime::currentDateTime();
+        emit currentTimeChanged();
+    });
+    timer->start(std::chrono::minutes(1));
+}
+
 NavigationState &NavigationState::instance()
 {
     static NavigationState state;
@@ -40,19 +53,17 @@ QString NavigationState::channelForTeam(const QString &team) const
     return m_channels.value(team).current;
 }
 
-QString NavigationState::lastReplyTime(const QDateTime& replyTime) const
+QString NavigationState::lastReplyTime(const QDateTime &replyTime, const QDateTime &now) const
 {
-    const QDateTime now = QDateTime::currentDateTimeUtc();
-
     if (replyTime.isValid() == false) {
         return "";
     }
     const auto days = replyTime.daysTo(now);
     const auto minutes = replyTime.secsTo(now) / 60;
-    const auto hours = qFloor(minutes / 60);
+    const auto hours = minutes / 60;
     QString age;
     if (days > 1) {
-        age = QString("%1 days ago").arg(days);
+        age = tr("%1 days ago").arg(days);
     } else if (days == 1) {
         age = tr("yesterday");
     } else if (hours > 0) {

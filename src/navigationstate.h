@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QDateTime>
 #include <QObject>
 #include <QHash>
 #include <QString>
@@ -11,6 +12,7 @@ template<class T> class QQmlObjectListModel;
 class NavigationState final : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(QDateTime currentTime READ currentTime NOTIFY currentTimeChanged)
     Q_PROPERTY(QString teamId READ teamId NOTIFY teamChanged)
     Q_PROPERTY(QString teamName READ teamName NOTIFY teamNameChanged)
     Q_PROPERTY(QString currentChannelId READ currentChannelId NOTIFY channelChanged)
@@ -18,6 +20,7 @@ class NavigationState final : public QObject
 
 public:
     static NavigationState &instance();
+    QDateTime currentTime() const { return m_currentTime; }
     QString teamId() const { return m_teamId; }
     QString teamName() const { return m_teamName; }
     QString currentChannelId() const { return channelForTeam(m_teamId); }
@@ -27,16 +30,18 @@ public:
     Q_INVOKABLE void setWorkspaceIndex(int index);
     Q_INVOKABLE void selectChannel(const QString &team, const QString &channel);
     Q_INVOKABLE QString channelForTeam(const QString &team) const;
-    Q_INVOKABLE QString lastReplyTime(const QDateTime &replyTime) const;
+    Q_INVOKABLE QString lastReplyTime(const QDateTime &replyTime, const QDateTime &now) const;
     void removeTeam(const QString &id);
 
 signals:
+    void currentTimeChanged();
     void teamChanged();
     void teamNameChanged();
     void channelChanged();
 
 private:
-    NavigationState() = default;
+    NavigationState();
+    QDateTime m_currentTime;
     void refreshWorkspace();
     void selectTeam(const QString &id, const QString &name);
     QPointer<QQmlObjectListModel<TeamInfo>> m_teams;
