@@ -15,7 +15,10 @@ QNetworkReply *NetworkAccessManager::createRequest(Operation op, const QNetworkR
     const QUrl& url = request.url();
     if (url.scheme() == QLatin1String("team")) {
         QNetworkRequest copy(request);
-        const QUrl targetUrl(url.path().mid(1));
+        // The embedded HTTPS URL can contain a signed query and encoded path characters.
+        const QByteArray encoded = url.toEncoded();
+        const auto pathStart = encoded.indexOf('/', sizeof("team://") - 1);
+        const QUrl targetUrl = pathStart < 0 ? QUrl() : QUrl::fromEncoded(encoded.mid(pathStart + 1));
         if (!SlackSecurity::isAllowedAuthUrl(targetUrl)) {
             qCWarning(lcNetworkAccessManager) << "Blocked team:// request to untrusted URL:" << targetUrl.scheme() << targetUrl.host();
             copy.setUrl(QUrl());

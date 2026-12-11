@@ -1237,6 +1237,16 @@ FileShare::~FileShare()
     m_reactions.clear();
 }
 
+bool FileShare::isHeifImage() const
+{
+    return m_mimetype.startsWith("image/heic", Qt::CaseInsensitive)
+        || m_mimetype.startsWith("image/heif", Qt::CaseInsensitive)
+        || m_filetype.compare("heic", Qt::CaseInsensitive) == 0
+        || m_filetype.compare("heif", Qt::CaseInsensitive) == 0
+        || m_name.endsWith(".heic", Qt::CaseInsensitive)
+        || m_name.endsWith(".heif", Qt::CaseInsensitive);
+}
+
 void FileShare::setData(const QJsonObject &data)
 {
     m_id = data.value(QStringLiteral("id")).toString();
@@ -1264,6 +1274,14 @@ void FileShare::setData(const QJsonObject &data)
     m_size = (quint64)data.value(QStringLiteral("size")).toInt(0);
     m_url_private = QUrl(data.value(QStringLiteral("url_private")).toString());
     m_url_private_download = QUrl(data.value(QStringLiteral("url_private_download")).toString());
+    m_imagePreviewUrl.clear();
+    for (int width : {2048, 1920, 1600, 1280, 1024, 960, 800, 720, 480, 360, 160, 80, 64}) {
+        const QString preview = data.value(QStringLiteral("thumb_%1").arg(width)).toString();
+        if (!preview.isEmpty()) {
+            m_imagePreviewUrl = QUrl(preview);
+            break;
+        }
+    }
     m_thumb_video = QUrl(data.value(QStringLiteral("thumb_video")).toString());
     m_thumb_64 = QUrl(data.value(QStringLiteral("thumb_64")).toString());
     m_thumb_80 = QUrl(data.value(QStringLiteral("thumb_80")).toString());

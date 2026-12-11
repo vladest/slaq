@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "../components"
 
 Page {
     id: page
@@ -8,7 +9,7 @@ Page {
     property string teamId
 
     ProgressBar {
-        opacity: parent.progress < 1
+        opacity: image.progress < 1
         value: image.progress
         Behavior on opacity { NumberAnimation { duration: 250 } }
     }
@@ -26,13 +27,12 @@ Page {
 
             width: page.width
 
-            Image {
+            AttachmentImage {
                 id: image
-                source: "team://" + teamId + "/" + model.url
+                file: page.model
+                teamId: page.teamId
                 width: parent.width
-                fillMode: Image.PreserveAspectFit
-                sourceSize.width: model.size.width
-                sourceSize.height: model.size.height
+                height: width * Math.max(1, file.original_size.height) / Math.max(1, file.original_size.width)
             }
         }
     }

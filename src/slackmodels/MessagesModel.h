@@ -202,6 +202,8 @@ class FileShare: public QObject {
     Q_PROPERTY(quint64 size MEMBER m_size CONSTANT)
     Q_PROPERTY(QUrl url_private MEMBER m_url_private CONSTANT)
     Q_PROPERTY(QUrl url_private_download MEMBER m_url_private_download CONSTANT)
+    Q_PROPERTY(bool isHeifImage READ isHeifImage CONSTANT)
+    Q_PROPERTY(QUrl imagePreviewUrl MEMBER m_imagePreviewUrl CONSTANT)
     Q_PROPERTY(QUrl thumb_video MEMBER m_thumb_video CONSTANT)
     Q_PROPERTY(QUrl thumb_64 MEMBER m_thumb_64 CONSTANT)
     Q_PROPERTY(QUrl thumb_80 MEMBER m_thumb_80 CONSTANT)
@@ -236,6 +238,7 @@ class FileShare: public QObject {
 public:
     FileShare(QObject* parent = nullptr);
     ~FileShare() override;
+    bool isHeifImage() const;
     void setData(const QJsonObject &data);
 
     enum FileShareModes {
@@ -273,6 +276,7 @@ public:
     QSize m_original_size;
     QUrl m_thumb_160;
     QUrl m_thumb_video;
+    QUrl m_imagePreviewUrl;
     QUrl m_permalink;
     QUrl m_permalink_public;
     QUrl m_edit_link;

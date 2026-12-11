@@ -29,6 +29,7 @@
         <file>qml/dialogs/AboutDialog.qml</file>
         <file>qml/dialogs/SearchResultsList.qml</file>
         <file>qml/pages/FileViewer.qml</file>
+        <file>qml/components/AttachmentImage.qml</file>
         <file>qml/components/ImageFileViewer.qml</file>
         <file>qml/components/TextFileViewer.qml</file>
         <file>qml/components/VideoFileViewer.qml</file>

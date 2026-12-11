@@ -41,7 +41,7 @@ Item {
         Loader {
             id: loader
             sourceComponent: !fileshare ? null : fileViewer.isVideo ? videoView
-                             : fileshare.mimetype.startsWith("image/") ? imageView
+                             : (fileshare.isHeifImage || fileshare.mimetype.startsWith("image/")) ? imageView
                              : fileshare.mimetype.startsWith("text/") ? textView : otherView
             Component {
                 id: videoView
