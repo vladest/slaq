@@ -24,7 +24,8 @@ Item {
         anchors.fill: parent
         sourceSize: Qt.size(root.width, root.height)
         fillMode: Image.PreserveAspectCrop
-        layer.enabled: status === Image.Ready && GraphicsInfo.api !== GraphicsInfo.Software
+        opacity: status === Image.Ready ? 1 : 0
+        layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software
         layer.effect: MultiEffect {
             maskEnabled: true
             maskSource: mask
