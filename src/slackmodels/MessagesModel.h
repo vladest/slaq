@@ -14,6 +14,7 @@
 #include <QStringList>
 
 #include "UsersModel.h"
+#include "appmessageparts.h"
 #include "messageformatter.h"
 
 class ChatsModel;
@@ -124,7 +125,6 @@ public:
     SlackUser* user() const { return m_user.data(); }
 };
 
-//TODO: implement actions
 class Attachment: public QObject {
 
     Q_OBJECT
@@ -133,6 +133,7 @@ class Attachment: public QObject {
     Q_PROPERTY(QString pretext MEMBER pretext CONSTANT)
     Q_PROPERTY(QString text MEMBER text CONSTANT)
     Q_PROPERTY(QString fallback MEMBER fallback CONSTANT)
+    Q_PROPERTY(QVariantList appParts READ appParts CONSTANT)
     Q_PROPERTY(QString color MEMBER color CONSTANT)
     Q_PROPERTY(QUrl from_url MEMBER from_url CONSTANT)
     Q_PROPERTY(QUrl original_url MEMBER original_url CONSTANT)
@@ -158,6 +159,8 @@ public:
     Attachment(QObject* parent = nullptr);
     ~Attachment() override;
     void setData(const QJsonObject &data);
+    QVariantList appParts() const { return appMessage.rows; }
+    AppMessageParts appMessage;
     QUrl titleLink;
     QString title;
     QString pretext;
@@ -323,6 +326,7 @@ struct Message {
     void setData(const QJsonObject &data);
 
     QString text;
+    AppMessageParts appMessage;
     QString originalText;
     QStringList huddleLinks;
     QString ts;
@@ -410,7 +414,9 @@ public:
         ThreadIsParentMessage,
         ThreadTs,
         HuddleLinks,
-        ThreadLatestReplyTime
+        ThreadLatestReplyTime,
+        AppParts,
+        MessageChannelId
     };
 
     MessageListModel(QObject *parent, UsersModel *usersModel, const QString& channelId, bool isThreadModel = false);

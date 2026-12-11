@@ -63,8 +63,12 @@ QVariant MessageListModel::data(const QModelIndex &index, int role) const
     }
 
     switch(role) {
+    case AppParts:
+        return message->appMessage.rows;
+    case MessageChannelId:
+        return message->channel_id.isEmpty() ? m_channelId : message->channel_id;
     case Text:
-        return message->text;
+        return message->appMessage.replacesFallback && message->huddleLinks.isEmpty() ? QString() : message->text;
     case Subtype:
         return message->subtype;
     case HuddleLinks:
@@ -858,6 +862,8 @@ void MessageListModel::fetchMore(const QModelIndex &parent)
 QHash<int, QByteArray> MessageListModel::roleNames() const
 {
     QHash<int, QByteArray> names;
+    names[AppParts] = "AppParts";
+    names[MessageChannelId] = "MessageChannelId";
     names[Text] = "Text";
     names[Subtype] = "Subtype";
     names[HuddleLinks] = "HuddleLinks";
@@ -994,6 +1000,7 @@ void Message::setData(const QJsonObject &data)
 
     text = data.value(QStringLiteral("text")).toString();
     originalText = text;
+    appMessage = AppMessageParts::parse(data);
     const QJsonObject room = data.value(QStringLiteral("room")).toObject();
     huddleLinks = messageHuddleLinks(text, room);
     const QJsonValue chan_ = data.value(QStringLiteral("channel"));
@@ -1114,6 +1121,9 @@ void Attachment::setData(const QJsonObject &data)
     pretext = data.value(QStringLiteral("pretext")).toString();
     text = data.value(QStringLiteral("text")).toString();
     fallback = data.value(QStringLiteral("fallback")).toString();
+    appMessage = AppMessageParts::parse(data);
+    if (!appMessage.replacesFallback && title.isEmpty() && text.isEmpty() && data.value("fields").toArray().isEmpty())
+        text = fallback;
 
     author_name = data.value(QStringLiteral("author_name")).toString();
     author_link = QUrl(data.value(QStringLiteral("author_link")).toString());

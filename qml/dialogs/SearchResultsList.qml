@@ -15,6 +15,7 @@ Drawer {
     edge: Qt.RightEdge
     width: 0.6 * window.width
     height: window.height - Theme.paddingMedium
+    property string resultTeamId: ""
     property string searchQuery: ""
     property int currentPage: -1
     property int totalPages: -1
@@ -23,6 +24,7 @@ Drawer {
         target: slackClient
         function onSearchResultsReady(query, page, pages, teamId) {
             if (teamId !== navigationState.teamId) return
+            searchResultsDialog.resultTeamId = teamId
             listView.model = slackClient.getSearchMessages(teamId)
             searchResultsDialog.searchQuery = query
             searchResultsDialog.currentPage = page
@@ -65,6 +67,7 @@ Drawer {
             delegate: MessageListItem {
                 width: listView.width - listView.ScrollBar.vertical.width
                 isSearchResult: true
+                messageWorkspaceId: searchResultsDialog.resultTeamId
             }
 
             BusyIndicator {

@@ -2151,6 +2151,20 @@ void SlackTeamClient::deleteReaction(const QString& channelId, const QString& ts
     connect(reply, &QNetworkReply::finished, this, &SlackTeamClient::handleCommonReply);
 }
 
+void SlackTeamClient::requestMessagePermalink(const QString &channelId, const QString &ts)
+{
+    auto *reply = executeGet(QStringLiteral("chat.getPermalink"), {{"channel", channelId}, {"message_ts", ts}});
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        auto result = getResult(reply);
+        reply->deleteLater();
+        if (!isError(result)) {
+            const QUrl permalink(result.value("permalink").toString());
+            if (SlackSecurity::isAllowedAuthUrl(permalink))
+                emit messagePermalinkReady(permalink.toString());
+        }
+    });
+}
+
 void SlackTeamClient::addReaction(const QString &channelId, const QString &ts,
                                   const QString &reaction)
 {

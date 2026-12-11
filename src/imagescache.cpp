@@ -1,3 +1,4 @@
+#include <QRegularExpression>
 #include <QLoggingCategory>
 #include "imagescache.h"
 #include "slacksecurity.h"
@@ -790,6 +791,28 @@ QString ImagesCache::getEmojiByName(const QString &name) const
         return ei->unified();
     }
     return QStringLiteral("");
+}
+
+QString ImagesCache::emojiLabel(const QString &label) const
+{
+    static const QRegularExpression shortcode(QStringLiteral(R"(:([a-zA-Z0-9_+-]+):)"));
+    QString result;
+    qsizetype offset = 0;
+    auto matches = shortcode.globalMatch(label);
+    while (matches.hasNext()) {
+        const auto match = matches.next();
+        const QString name = match.captured(1);
+        const EmojiInfo *emoji = getEmojiInfo(name);
+        if (!emoji)
+            continue;
+        result += label.mid(offset, match.capturedStart() - offset).toHtmlEscaped();
+        if (emoji->imagesExist().testFlag(EmojiInfo::ImageSlackTeam))
+            result += QStringLiteral("<img src='image://emoji/%1' width='18' height='18' alt=':%1:'>").arg(name);
+        else
+            result += emoji->unified().toHtmlEscaped();
+        offset = match.capturedEnd();
+    }
+    return result + label.mid(offset).toHtmlEscaped();
 }
 
 QString ImagesCache::getNameByEmoji(const QString &emoji) const

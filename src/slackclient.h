@@ -62,6 +62,7 @@ public:
     Q_INVOKABLE ChatsModel *currentChatsModel();
 
 signals:
+    void messagePermalinkReady(const QString &url);
     void ownReactionAdded(const QString &teamId, const QString &channelId, const QString &name, quint64 eventTime);
     void huddlesChanged(const QString &teamId);
     void desktopNotification(const QString &teamId, const QString &channelId, const QString &title, const QString &body);
@@ -123,6 +124,7 @@ public slots:
     void testLogin();
 
     void deleteReaction(const QString &channelId, const QString &ts, const QString &reaction);
+    void requestMessagePermalink(const QString &channelId, const QString &ts);
     void addReaction(const QString &channelId, const QString& ts, const QString &reaction);
 
     void searchMessages(const QString& searchString, int page =  1);

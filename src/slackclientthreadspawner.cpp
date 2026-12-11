@@ -377,6 +377,12 @@ QString SlackClientThreadSpawner::version() const
     return qApp->applicationVersion();
 }
 
+void SlackClientThreadSpawner::openMessageInSlack(const QString &teamId, const QString &channelId, const QString &ts)
+{
+    if (auto *client = slackClient(teamId); client && !channelId.isEmpty() && !ts.isEmpty())
+        QMetaObject::invokeMethod(client, &SlackTeamClient::requestMessagePermalink, Qt::QueuedConnection, channelId, ts);
+}
+
 bool SlackClientThreadSpawner::openExternalUrl(const QString &url) const
 {
     const QUrl parsed(url);
@@ -984,6 +990,7 @@ SlackTeamClient* SlackClientThreadSpawner::createNewClientInstance(const QString
     SlackTeamClient* _slackClient = new SlackTeamClient(this, teamId, accessToken, sessionCookie);
     QQmlEngine::setObjectOwnership(_slackClient, QQmlEngine::CppOwnership);
 
+    connect(_slackClient, &SlackTeamClient::messagePermalinkReady, this, &SlackClientThreadSpawner::openExternalUrl, Qt::QueuedConnection);
     connect(_slackClient, &SlackTeamClient::ownReactionAdded, this, &SlackClientThreadSpawner::rememberReaction, Qt::QueuedConnection);
     connect(_slackClient, &SlackTeamClient::huddlesChanged, this, &SlackClientThreadSpawner::huddlesChanged, Qt::QueuedConnection);
     connect(_slackClient, &SlackTeamClient::desktopNotification, this, &SlackClientThreadSpawner::desktopNotification, Qt::QueuedConnection);

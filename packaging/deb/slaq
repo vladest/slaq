@@ -1,0 +1,6 @@
+#!/bin/sh
+# Avoid the Qt Wayland crash during output and fractional-scale changes.
+if [ -n "${DISPLAY:-}" ] && [ -z "${QT_QPA_PLATFORM:-}" ]; then
+    export QT_QPA_PLATFORM=xcb
+fi
+exec /usr/lib/slaq/bin/slaq "$@"

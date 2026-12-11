@@ -43,6 +43,7 @@ public:
     Q_INVOKABLE SlackOAuthManager *oauthManager() const { return m_oauthManager; }
 
     QString version() const;
+    Q_INVOKABLE void openMessageInSlack(const QString &teamId, const QString &channelId, const QString &ts);
     Q_INVOKABLE bool openExternalUrl(const QString &url) const;
     Q_INVOKABLE QString sanitizeFilename(const QString &name) const;
 

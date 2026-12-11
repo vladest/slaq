@@ -24,7 +24,9 @@ MouseArea {
     readonly property bool sameuser: !showUnreadDivider && model.SameUser
 
     readonly property int textIndent: 48
-    property var messageInput
+    property var messageInput: null
+    property string messageWorkspaceId: teamRoot.workspaceId
+    readonly property var messageChatModel: isSearchResult ? slackClient.chatsModel(messageWorkspaceId) : channelsList.channelModel
 
     property var actionBar: null
     readonly property bool canEdit: !isSearchResult && !!model.User && model.User.userId === teamRoot.teamClient.teamInfo().selfId
@@ -63,6 +65,10 @@ MouseArea {
     }
     function removeMessage() {
         teamRoot.deleteMessage(channel.id, model.SlackTimestamp)
+    }
+
+    function openAppMessage() {
+        slackClient.openMessageInSlack(messageWorkspaceId, model.MessageChannelId, model.SlackTimestamp)
     }
 
     function editMessage() {
@@ -195,10 +201,17 @@ MouseArea {
                     id: contentLabel
                     width: parent.width
                     message: model.Text
-                    chatModel: channelsList.channelModel
+                    chatModel: itemDelegate.messageChatModel
                     focusTarget: messageInput
                     edited: model.IsChanged
                     action: model.Subtype === "me_message"
+                }
+                AppMessageContent {
+                    width: parent.width
+                    parts: model.AppParts
+                    chatModel: itemDelegate.messageChatModel
+                    focusTarget: itemDelegate.messageInput || null
+                    onOpenInSlack: itemDelegate.openAppMessage()
                 }
             }
         }
@@ -237,6 +250,8 @@ MouseArea {
                     width: column.width
                     //Layout.maximumWidth: column.width
                     attachment: Attachments[index]
+                    chatModel: itemDelegate.messageChatModel
+                    onOpenInSlack: itemDelegate.openAppMessage()
                 }
             }
 
@@ -447,7 +462,7 @@ MouseArea {
             console.log("local link", link)
             if (link.indexOf("slaq://channel") === 0) {
                 var id = link.replace("slaq://channel/", "")
-                slackClient.joinChannel(teamRoot.workspaceId, id)
+                slackClient.joinChannel(itemDelegate.messageWorkspaceId, id)
             }
         } else {
             slackClient.openExternalUrl(link)

@@ -37,6 +37,7 @@ public:
     QString emojiFontFamily() const;
     void setEmojiFontFamily(const QString &family);
     Q_INVOKABLE QString getEmojiByName(const QString& name) const;
+    Q_INVOKABLE QString emojiLabel(const QString &label) const;
     Q_INVOKABLE QString getNameByEmoji(const QString& emoji) const;
 
     void addEmoji(EmojiInfo *einfo, bool visibleCategory = true);

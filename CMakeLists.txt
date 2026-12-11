@@ -226,6 +226,7 @@ set(SLAQ_SOURCES
     src/downloadmanager.cpp
     src/teaminfo.cpp
     src/slackmodels/ChatsModel.cpp
+    src/slackmodels/appmessageparts.cpp
     src/slackmodels/MessagesModel.cpp
     src/slackmodels/UsersModel.cpp
     src/slackmodels/searchmessagesmodel.cpp

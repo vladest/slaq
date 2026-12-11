@@ -10,6 +10,8 @@ import com.iskrembilen 1.0
 Column {
     id: attachRoot
     property Attachment attachment: null
+    required property var chatModel
+    signal openInSlack()
 
     spacing: Theme.paddingSmall
 
@@ -17,7 +19,7 @@ Column {
         id: pretextLabel
         width: parent.width
         wrapMode: Text.Wrap
-        chat: channelsList.channelModel
+        chat: attachRoot.chatModel
         font.pointSize: Theme.fontSizeSmall
         visible: text.length > 0
         text: attachment.pretext
@@ -81,7 +83,7 @@ Column {
                     SlaqTextTooltips {
                         id: titleId
                         width: parent.width
-                        chat: channelsList.channelModel
+                        chat: attachRoot.chatModel
                         font.pointSize: Theme.fontSizeSmall
                         font.bold: true
                         wrapMode: Text.Wrap
@@ -92,7 +94,7 @@ Column {
                     SlaqTextTooltips {
                         id: valueId
                         width: parent.width
-                        chat: channelsList.channelModel
+                        chat: attachRoot.chatModel
                         font.pointSize: Theme.fontSizeSmall
                         text: attachment.text
                         itemFocusOnUnselect: messageInput
@@ -112,6 +114,14 @@ Column {
             AttachmentFieldGrid {
                 width: parent.width
                 fieldList: attachment.fields
+            }
+
+            AppMessageContent {
+                width: parent.width
+                parts: attachment ? attachment.appParts : []
+                chatModel: attachRoot.chatModel
+                focusTarget: messageInput || null
+                onOpenInSlack: attachRoot.openInSlack()
             }
 
             Item {
@@ -202,14 +212,14 @@ Column {
         SlaqTextTooltips {
             width: implicitWidth
             font.pointSize: Theme.fontSizeSmall
-            chat: channelsList.channelModel
+            chat: attachRoot.chatModel
             text: attachment.footer
             visible: text.length > 0
         }
         SlaqTextTooltips {
             width: implicitWidth
             font.pointSize: Theme.fontSizeSmall
-            chat: channelsList.channelModel
+            chat: attachRoot.chatModel
             text: Qt.formatDateTime(attachment.ts, "dd MMM yyyy hh:mm")
             visible: attachment.ts > 0
         }
