@@ -30,6 +30,7 @@
 #include "downloadmanager.h"
 #include "slaqtext.h"
 #include "richtextcomposer.h"
+#include "spellchecker.h"
 #include "UsersModel.h"
 #include "qtsystemexceptionhandler.h"
 #include "youtubevideourlparser.h"
@@ -139,6 +140,7 @@ int main(int argc, char *argv[])
         QStringLiteral("Universal"),
         QStringLiteral("FluentWinUI3")
     };
+    engine->rootContext()->setContextProperty(QStringLiteral("spellChecker"), SpellChecker::instance());
     engine->rootContext()->setContextProperty("availableStyles", availableStyles);
     //instantiate ImageCache
     engine->rootContext()->setContextProperty(QStringLiteral("imagesCache"), ImagesCache::instance());

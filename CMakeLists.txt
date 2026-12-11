@@ -17,6 +17,7 @@ set(CMAKE_AUTOUIC ON)
 find_package(Qt6 6.12 REQUIRED COMPONENTS
     Core
     CorePrivate
+    Concurrent
     Gui
     GuiPrivate
     Network
@@ -232,6 +233,7 @@ set(SLAQ_SOURCES
     src/slackmodels/searchmessagesmodel.cpp
     src/slackmodels/FilesSharesModel.cpp
     src/slaqtext/slaqtext.cpp
+    src/spellchecker.cpp
     src/richtextcomposer.cpp
     src/embeddedlogin/slackembeddedlogin.cpp
     src/youtubevideourlparser.cpp
@@ -318,6 +320,7 @@ endif()
 target_link_libraries(slaq PRIVATE
     Qt6::Core
     Qt6::CorePrivate
+    Qt6::Concurrent
     Qt6::Gui
     Qt6::GuiPrivate
     Qt6::Network

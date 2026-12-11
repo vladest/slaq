@@ -247,26 +247,13 @@ ColumnLayout {
         }
     }
 
-    property var grammarIssue: ({})
-    Timer {
-        id: grammarTimer
-        interval: 450
-        onTriggered: messageInputColumn.grammarIssue = composer.firstGrammarIssue()
-    }
-    Connections {
-        target: composer
-        function onContentChanged() {
-            messageInputColumn.grammarIssue = ({})
-            grammarTimer.restart()
-        }
-    }
     ToolButton {
         Layout.maximumWidth: messageInputColumn.width
-        visible: !!messageInputColumn.grammarIssue.before
-        text: visible ? qsTr("Grammar: %1 → %2").arg(messageInputColumn.grammarIssue.before)
-                                                .arg(messageInputColumn.grammarIssue.after) : ""
+        visible: !!composer.writingIssue.before
+        text: visible ? (composer.writingIssue.spelling ? qsTr("Spelling: %1 → %2") : qsTr("Grammar: %1 → %2")).arg(composer.writingIssue.before)
+                                                .arg(composer.writingIssue.after) : ""
         onClicked: {
-            composer.applyGrammarIssue(messageInputColumn.grammarIssue)
+            composer.applyGrammarIssue(composer.writingIssue)
             messageInput.forceActiveFocus()
         }
     }

@@ -1,6 +1,8 @@
 #include "richtextcomposer.h"
 #include "slacksecurity.h"
 #include "imagescache.h"
+#include "spellchecker.h"
+#include <QtConcurrentRun>
 
 #include <QClipboard>
 #include <QDateTime>
@@ -89,6 +91,21 @@ QString wrapSlackSpan(const QString &text, const QString &marker)
 RichTextComposer::RichTextComposer(QObject *parent)
     : QObject(parent)
 {
+    m_writingTimer.setSingleShot(true);
+    m_writingTimer.setInterval(450);
+    connect(&m_writingTimer, &QTimer::timeout, this, &RichTextComposer::checkWriting);
+    connect(this, &RichTextComposer::contentChanged, this, &RichTextComposer::scheduleWritingCheck);
+    connect(SpellChecker::instance(), &SpellChecker::selectionChanged, this, &RichTextComposer::scheduleWritingCheck);
+    connect(&m_spellingResult, &QFutureWatcherBase::finished, this, [this] {
+        m_spellingPending = false;
+        if (m_checkGeneration != m_draftGeneration) {
+            if (!m_writingTimer.isActive() && !isEmpty())
+                m_writingTimer.start();
+            return;
+        }
+        m_writingIssue = m_spellingResult.result();
+        emit writingIssueChanged();
+    });
 }
 
 void RichTextComposer::setDocument(QQuickTextDocument *doc)
@@ -770,6 +787,73 @@ bool RichTextComposer::completeEmoticon(const QString &typed)
     cursor.insertText(emoji->unified());
     emit cursorPositionRequested(cursor.position());
     return true;
+}
+
+void RichTextComposer::scheduleWritingCheck()
+{
+    ++m_draftGeneration;
+    if (!m_writingIssue.isEmpty()) {
+        m_writingIssue.clear();
+        emit writingIssueChanged();
+    }
+    m_writingTimer.stop();
+    if (!isEmpty())
+        m_writingTimer.start();
+}
+
+void RichTextComposer::checkWriting()
+{
+    auto *doc = textDocument();
+    if (!doc || m_spellingPending)
+        return;
+    m_writingIssue = firstGrammarIssue();
+    if (!m_writingIssue.isEmpty()) {
+        emit writingIssueChanged();
+        return;
+    }
+    const auto languages = SpellChecker::instance()->selectedLanguages();
+    if (languages.isEmpty())
+        return;
+
+    // Only capture prose words. Consume URLs, handles and identifiers as a unit.
+    static const QRegularExpression tokens(QStringLiteral(
+        R"(`[^`]*`|(?:\w+://|www\.|[@#])\S+|[\w.+-]+@[\w.-]+|:[\w+-]+:|\b([\p{L}\p{M}]+(?:['’][\p{L}\p{M}]+)*)\b|\w+)"),
+        QRegularExpression::UseUnicodePropertiesOption);
+    QStringList words;
+    QHash<QString, int> positions;
+    for (auto block = doc->begin(); block.isValid(); block = block.next()) {
+        if (block.blockFormat().boolProperty(CodeBlockProp))
+            continue;
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            const auto fragment = it.fragment();
+            const auto format = fragment.charFormat();
+            if (format.isAnchor() || format.boolProperty(InlineCodeProp) || format.hasProperty(LinkUrlProp))
+                continue;
+            auto matches = tokens.globalMatch(fragment.text());
+            while (matches.hasNext()) {
+                const auto match = matches.next();
+                if (!match.hasCaptured(1))
+                    continue;
+                const auto word = match.captured(1);
+                if (!positions.contains(word)) {
+                    words.append(word);
+                    positions.insert(word, fragment.position() + match.capturedStart(1));
+                }
+            }
+        }
+    }
+    if (words.isEmpty())
+        return;
+    m_spellingPending = true;
+    m_checkGeneration = m_draftGeneration;
+    m_spellingResult.setFuture(QtConcurrent::run([words, positions, languages, revision = doc->revision()] {
+        auto issue = SpellChecker::check(words, languages);
+        if (!issue.isEmpty()) {
+            issue.insert("position", positions.value(issue.value("before").toString()));
+            issue.insert("revision", revision);
+        }
+        return issue;
+    }));
 }
 
 QVariantMap RichTextComposer::firstGrammarIssue() const

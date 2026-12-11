@@ -2,6 +2,8 @@
 
 #include <QColor>
 #include <QObject>
+#include <QFutureWatcher>
+#include <QTimer>
 #include <QPointer>
 #include <QQuickTextDocument>
 #include <QString>
@@ -36,6 +38,7 @@ class RichTextComposer : public QObject
     Q_PROPERTY(bool hasLink READ hasLink NOTIFY formattingChanged)
     Q_PROPERTY(QString currentLinkUrl READ currentLinkUrl NOTIFY formattingChanged)
     Q_PROPERTY(QString currentLinkText READ currentLinkText NOTIFY formattingChanged)
+    Q_PROPERTY(QVariantMap writingIssue READ writingIssue NOTIFY writingIssueChanged)
     Q_PROPERTY(bool isEmpty READ isEmpty NOTIFY contentChanged)
     Q_PROPERTY(QString plainText READ plainText NOTIFY contentChanged)
 
@@ -98,6 +101,7 @@ public:
     Q_INVOKABLE void insertTextAtCursor(const QString &text);
     Q_INVOKABLE int replaceNickAtCursor(const QString &nick);
     Q_INVOKABLE bool completeEmoticon(const QString &typed);
+    QVariantMap writingIssue() const { return m_writingIssue; }
     Q_INVOKABLE QVariantMap firstGrammarIssue() const;
     Q_INVOKABLE void applyGrammarIssue(const QVariantMap &issue);
     Q_INVOKABLE bool handleEnterInStructuredBlock();
@@ -114,6 +118,7 @@ public:
     Q_INVOKABLE QString toFileUrl(const QString &filePathOrUrl) const;
 
 signals:
+    void writingIssueChanged();
     void documentChanged();
     void cursorPositionChanged();
     void selectionStartChanged();
@@ -128,6 +133,14 @@ private slots:
     void onContentsChanged();
 
 private:
+    void scheduleWritingCheck();
+    void checkWriting();
+    QTimer m_writingTimer;
+    QFutureWatcher<QVariantMap> m_spellingResult;
+    quint64 m_draftGeneration = 0;
+    bool m_spellingPending = false;
+    quint64 m_checkGeneration = 0;
+    QVariantMap m_writingIssue;
     QTextDocument *textDocument() const;
     QTextCursor activeCursor() const;
     void applyCharFormat(const QTextCharFormat &fmt);

@@ -23,7 +23,10 @@ LazyLoadDialog {
                                imagesCacheCb.initialState != imagesCacheCb.checked ||
                                themeCB.currentIndex !== themeCB.themeIndex
 
+        property var spellingSelection: []
         onAboutToShow: {
+            spellingSelection = Array.from(spellChecker.selectedLanguages)
+            spellChecker.refresh()
             notificationsCheck.checked = settings.desktopNotificationsEnabled
             notificationDelay.value = settings.notificationDelaySeconds
             inactivityDays.value = settings.sidebarInactivityDays
@@ -52,6 +55,8 @@ LazyLoadDialog {
                 }
 
                 onAccepted: {
+                    if (spellChecker.available && !spellChecker.refreshing)
+                        spellChecker.selectedLanguages = settingsDialog.spellingSelection
                     settings.style = styleBox.displayText
                     settings.youtubePlaybackMode = youtubePlaybackBox.currentIndex
                     settings.desktopNotificationsEnabled = notificationsCheck.checked
@@ -173,6 +178,48 @@ LazyLoadDialog {
                         enabled: notificationsCheck.checked
                         Label { text: qsTr("Delay (seconds)") }
                         SpinBox { id: notificationDelay; from: 0; to: 60 }
+                    }
+                }
+            }
+            GroupBox {
+                visible: Qt.platform.os === "linux"
+                title: qsTr("Spelling languages")
+                Layout.fillWidth: true
+                ColumnLayout {
+                    width: parent.width
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        text: spellChecker.refreshing ? qsTr("Finding installed dictionaries…")
+                              : !spellChecker.available ? qsTr("Install Enchant 2 and a spelling dictionary, then reopen Settings.")
+                              : !spellChecker.languages.length ? qsTr("Install a Hunspell or Aspell dictionary for your language, then reopen Settings.")
+                              : qsTr("A word is accepted in any selected language. Clear all languages to turn spelling suggestions off.")
+                    }
+                    ListView {
+                        id: spellingList
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Math.min(contentHeight, 160)
+                        clip: true
+                        enabled: !spellChecker.refreshing
+                        model: spellChecker.languages
+                        ScrollBar.vertical: ModernScrollBar {}
+                        delegate: CheckBox {
+                            required property string modelData
+                            width: spellingList.width - 14
+                            text: spellChecker.languageName(modelData)
+                            checked: settingsDialog.spellingSelection.includes(modelData)
+                            onClicked: {
+                                const tags = settingsDialog.spellingSelection
+                                settingsDialog.spellingSelection = checked ? tags.concat([modelData])
+                                                                           : tags.filter(tag => tag !== modelData)
+                            }
+                        }
+                    }
+                    Connections {
+                        target: spellChecker
+                        function onLanguagesChanged() {
+                            settingsDialog.spellingSelection = Array.from(spellChecker.selectedLanguages)
+                        }
                     }
                 }
             }
