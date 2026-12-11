@@ -10,13 +10,11 @@ public:
     SearchMessagesModel(QObject *parent, UsersModel *usersModel, const QString& channelId);
 
     QList<int> searchPagesRetrieved() const;
-    void searchPageRetrieved(int page, int items);
     QString searchQuery() const;
     void setSearchQuery(const QString &searchQuery);
     void preallocateTotal(int total);
     void addSearchMessages(const QJsonArray &messages, int page);
 
-    int rowCount(const QModelIndex &parent) const override;
 protected:
     bool canFetchMore(const QModelIndex &parent) const override;
     void fetchMore(const QModelIndex &parent) override;

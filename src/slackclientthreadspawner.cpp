@@ -692,14 +692,14 @@ void SlackClientThreadSpawner::onMessagesReceived(const QString& channelId, cons
     qCDebug(lcSlackClientThreadSpawner) << "unread messages" << messagesModel->countUnread(_lastRead);
 }
 
-void SlackClientThreadSpawner::sendUserTyping(const QString &teamId, const QString &channelId)
+void SlackClientThreadSpawner::sendUserTyping(const QString &teamId, const QString &channelId, const QString &threadTs)
 {
     SlackTeamClient* _slackClient = slackClient(teamId);
     if (_slackClient == nullptr) {
         return;
     }
     QMetaObject::invokeMethod(_slackClient, "sendUserTyping", Qt::QueuedConnection,
-                              Q_ARG(QString, channelId));
+                              Q_ARG(QString, channelId), Q_ARG(QString, threadTs));
 }
 
 void SlackClientThreadSpawner::updateUserInfo(const QString &teamId, SlackUser *user)
@@ -909,7 +909,6 @@ void SlackClientThreadSpawner::onSearchMessagesReceived(const QJsonArray& messag
     }
     _searchMessages->addSearchMessages(messages, page);
 
-    _searchMessages->searchPageRetrieved(page, messages.count());
     qCDebug(lcSlackClientThreadSpawner) << "search ready" << page << pages;
     emit searchResultsReady(query, page, pages, teamInfo->teamId());
 }

@@ -4,6 +4,7 @@ import QtQuick.Controls
 import ".."
 
 Drawer {
+    dim: false
     id: channelTextView
 
     property url textToShowUrl: ""

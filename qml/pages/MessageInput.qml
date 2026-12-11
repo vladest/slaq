@@ -138,11 +138,7 @@ ColumnLayout {
     Timer {
         id: userTypingTimer
         interval: 3000
-        onTriggered: {
-            if (channelRoot && channelRoot.channel) {
-                slackClient.sendUserTyping(teamRoot.workspaceId, channelRoot.channel.id)
-            }
-        }
+
     }
 
     Popup {
@@ -977,7 +973,10 @@ ColumnLayout {
                     }
 
                     onTextChanged: {
-                        userTypingTimer.start()
+                        if (activeFocus && length > 0 && !userTypingTimer.running && channelRoot.channel) {
+                            slackClient.sendUserTyping(teamRoot.workspaceId, channelRoot.channel.id, messageInputColumn.threadTs)
+                            userTypingTimer.start()
+                        }
                         if (nickPopupVisible) {
                             updateSuggestions()
                         } else {

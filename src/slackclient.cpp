@@ -292,9 +292,12 @@ void SlackTeamClient::handleStreamMessage(const QJsonObject& message)
     } else if (type == QStringLiteral("reaction_added") || type == QStringLiteral("reaction_removed")) {
         parseReactionUpdate(message);
     } else if (type == QStringLiteral("user_typing")) {
-        emit userTyping(m_teamInfo.teamId(),
-                        message.value(QStringLiteral("channel")).toString(),
-                        userName(message.value(QStringLiteral("user")).toString()));
+        const QString userId = message.value(QStringLiteral("user")).toString();
+        if (!userId.isEmpty() && userId != m_teamInfo.selfId()) {
+            const QString name = userName(userId);
+            emit userTyping(m_teamInfo.teamId(), message.value(QStringLiteral("channel")).toString(),
+                            name.isEmpty() ? userId : name, message.value(QStringLiteral("thread_ts")).toString());
+        }
     } else if (type == QStringLiteral("user_interaction_changed") ||
                type == QStringLiteral("clear_megaphone_notification") ||
                type == "clear_mention_notification" || type == "huddle_invite_cancel" ||
@@ -709,16 +712,11 @@ void SlackTeamClient::parseReactionUpdate(const QJsonObject &message)
             qCWarning(lcSlackTeamClient) << "parseReactionUpdate: no chats model";
             return;
         }
-        MessageListModel* _messagesModel = _chatsModel->messages(channelid);
-        if (_messagesModel == nullptr) {
-            qCWarning(lcSlackTeamClient) << "No messages for channel id:" << channelid;
+        // Reactions can arrive for conversations or history pages we haven't loaded.
+        MessageListModel *messages = _chatsModel->messages(channelid);
+        Message *m = messages ? messages->message(ts) : nullptr;
+        if (!m)
             return;
-        }
-        Message* m = _messagesModel->message(::slackTsToInternalTs(ts));
-        if (m == nullptr) {
-            qCWarning(lcSlackTeamClient) << "message not found for ts" << ts;
-            return;
-        }
 
         qCDebug(lcSlackTeamClient) << "found message at" << ts << "with reactions" << m->reactions.size();
         Reaction* r = nullptr;
@@ -747,7 +745,7 @@ void SlackTeamClient::parseReactionUpdate(const QJsonObject &message)
             }
             r->m_userIds.removeOne(userid);
         }
-        _messagesModel->updateMessage(m, false);
+        messages->updateMessage(m, false);
     }, Qt::QueuedConnection);
 }
 
@@ -2054,11 +2052,13 @@ SlackTeamClient::ClientStatus SlackTeamClient::getStatus() const
     return m_status.load();
 }
 
-void SlackTeamClient::sendUserTyping(const QString &channelId)
+void SlackTeamClient::sendUserTyping(const QString &channelId, const QString &threadTs)
 {
     QJsonObject typingRequest;
     typingRequest.insert(QStringLiteral("type"), QJsonValue(QStringLiteral("typing")));
     typingRequest.insert(QStringLiteral("channel"), QJsonValue(channelId));
+    if (!threadTs.isEmpty())
+        typingRequest.insert(QStringLiteral("thread_ts"), threadTs);
     stream->sendMessage(typingRequest);
 }
 

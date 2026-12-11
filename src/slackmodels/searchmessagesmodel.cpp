@@ -35,6 +35,9 @@ void SearchMessagesModel::addSearchMessages(const QJsonArray &messages, int page
         parsed.append(message);
     }
 
+    m_lastPageFetched = page;
+    m_searchPagesRetrieved.append(page);
+    m_fetched += messages.size();
     if (!parsed.isEmpty()) {
         const int first = m_messages.count();
         const int last = first + parsed.count() - 1;
@@ -44,22 +47,6 @@ void SearchMessagesModel::addSearchMessages(const QJsonArray &messages, int page
             m_messages.append(parsed);
         }
         endInsertRows();
-    }
-    m_lastPageFetched = page;
-}
-
-int SearchMessagesModel::rowCount(const QModelIndex &parent) const
-{
-    Q_UNUSED(parent);
-
-    return m_fetched;
-}
-
-void SearchMessagesModel::searchPageRetrieved(int page, int items)
-{
-    if (!m_searchPagesRetrieved.contains(page)) {
-        m_searchPagesRetrieved.append(page);
-        m_fetched += items;
     }
 }
 

@@ -108,7 +108,7 @@ signals:
     void teamInfoChanged(const QString& teamId);
     void stateChanged(const QString& teamId);
 
-    void userTyping(const QString& teamId, const QString& channelId, const QString& userName);
+    void userTyping(const QString& teamId, const QString& channelId, const QString& userName, const QString& threadTs);
     void usersPresenceChanged(const QStringList& users, const QString& presence, const QDateTime& snoozeEnds = QDateTime(), bool force = false);
 
     void usersDataChanged(const QList<QPointer<SlackUser>>& users, bool last);
@@ -177,7 +177,7 @@ public slots:
     void onFetchMoreSearchData(const QString& query, int page);
     void parseUserDndChange(const QJsonObject &message);
     SlackTeamClient::ClientStatus getStatus() const;
-    void sendUserTyping(const QString& channelId);
+    void sendUserTyping(const QString& channelId, const QString& threadTs);
     void requestSharedFiles(int page, const QString &channelId = QString(), const QString &userId = QString());
     void requestSharedFileInfo(const QString &fileId);
     void requestChannelsInfo(const QString &channelId);

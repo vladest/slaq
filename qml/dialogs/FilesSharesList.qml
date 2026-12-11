@@ -9,6 +9,7 @@ import "../components"
 import com.iskrembilen 1.0
 
 Drawer {
+    dim: false
     id: filesSharesDialog
 
     y: Theme.paddingMedium

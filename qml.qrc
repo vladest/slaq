@@ -59,6 +59,7 @@
         <file>qml/components/ProfileHoverHandler.qml</file>
         <file>qml/components/MessageBody.qml</file>
         <file>qml/components/RoundedAvatar.qml</file>
+        <file>qml/components/TypingIndicator.qml</file>
         <file>qml/components/UserPresenceAvatar.qml</file>
         <file>qml/components/HuddlesSection.qml</file>
         <file>qml/components/SidebarIcon.qml</file>

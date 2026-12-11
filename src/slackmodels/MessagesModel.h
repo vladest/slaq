@@ -344,6 +344,9 @@ struct Message {
     QList<QObject*> fileshares;
     QList<QObject*> replies;
     int replyCount { 0 };
+    bool hasReplyCount = false;
+    quint64 replySummaryThrough = 0;
+    QSet<quint64> liveReplyTimes;
     quint64 latestReplyTime = 0;
 
     bool isChanged { false };

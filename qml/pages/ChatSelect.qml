@@ -7,6 +7,7 @@ import ".."
 import "../components"
 
 Drawer {
+    dim: false
     id: chatSelect
 
     property alias searchInput: searchInput

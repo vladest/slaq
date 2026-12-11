@@ -18,6 +18,7 @@ Page {
     property var usersTyping: []
     onChannelChanged: {
         usersTyping = []
+        typingExpiry.stop()
         input.hideNickPopup()
         if (channelRoot.channel !== null) {
             title = (channel.type === ChatsModel.Conversation ||
@@ -41,28 +42,57 @@ Page {
 
     function openReplies(model, messageindex, msg) {
         replieslist.parentMessagesModel = model
-        replieslist.modelMsg = msg
+        replieslist.threadTs = msg.ThreadTs || msg.SlackTimestamp
         replieslist.parentMessageIndex = messageindex
         replieslist.channelName = channel.name
         replieslist.open()
     }
 
+    readonly property string openThread: replieslist.visible ? replieslist.threadTs : ""
+    readonly property string threadTypingText: typingText(openThread, true)
+
+    function typingText(openTs, inDrawer) {
+        const channelNames = []
+        const replyNames = []
+        for (const entry of usersTyping) {
+            const inOpenThread = entry.threadTs !== "" && entry.threadTs === openTs
+            if (inOpenThread !== inDrawer)
+                continue
+            const names = entry.threadTs && !inDrawer ? replyNames : channelNames
+            if (!names.includes(entry.name))
+                names.push(entry.name)
+        }
+        const parts = []
+        if (channelNames.length)
+            parts.push(qsTr("%1 typing…").arg(channelNames.join(", ")))
+        if (replyNames.length)
+            parts.push(qsTr("%1 replying in a thread…").arg(replyNames.join(", ")))
+        return parts.join("  ·  ")
+    }
+
+    function updateTyping(name, threadTs) {
+        const now = Date.now()
+        const active = usersTyping.filter(entry => entry.until > now &&
+                                          !(entry.name === name && entry.threadTs === threadTs))
+        if (name)
+            active.push({name: name, threadTs: threadTs, until: now + 5000})
+        usersTyping = active
+        if (active.length) {
+            typingExpiry.interval = Math.max(1, active[0].until - now)
+            typingExpiry.restart()
+        }
+    }
+
+    Timer {
+        id: typingExpiry
+        onTriggered: channelRoot.updateTyping("", "")
+    }
+
     Connections {
         target: slackClient
-        function onUserTyping(teamId, channelId, userName) {
-            if (channelRoot.channel == null) {
-                return
-            }
-
-            if (teamRoot.workspaceId === teamId && channelId === channelRoot.channel.id) {
-                if (usersTyping.indexOf(userName) === -1) {
-                    usersTyping.push(userName)
-                }
-                if (usersTyping.length > 0) {
-                    userTypingLabel.text = "User(s) " + usersTyping.join(", ") + " typing..."
-                    removeDelayTimer.restart()
-                }
-            }
+        function onUserTyping(teamId, channelId, userName, threadTs) {
+            if (teamId === teamRoot.workspaceId && channelId === channelRoot.channel?.id)
+                channelRoot.updateTyping(userName, threadTs)
         }
     }
 
@@ -159,6 +189,8 @@ Page {
 
         }
 
+        TypingIndicator { text: channelRoot.typingText(channelRoot.openThread, false) }
+
         MessageInput {
             id: input
 
@@ -184,21 +216,7 @@ Page {
 
         }
 
-        Label {
-            id: userTypingLabel
-            visible: text.length > 0
-            Layout.fillWidth: true
-            Layout.bottomMargin: Theme.paddingSmall
-            font.pixelSize: Theme.fontSizeSmall
-            Timer {
-                id: removeDelayTimer
-                interval: 2000
-                onTriggered: {
-                    userTypingLabel.text = ""
-                    usersTyping = []
-                }
-            }
-        }
+
     }
 
     Component.onDestruction: {

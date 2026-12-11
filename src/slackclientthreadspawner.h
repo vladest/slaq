@@ -89,7 +89,7 @@ signals:
     void teamLeft(const QString& teamId);
     void onlineChanged(bool isOnline);
     void searchResultsReady(const QString& query, int page, int pages, const QString &teamId);
-    void userTyping(const QString& teamId, const QString& channelId, const QString& userName);
+    void userTyping(const QString& teamId, const QString& channelId, const QString& userName, const QString& threadTs);
 
     void chatsModelChanged(const QString& teamId, ChatsModel* chatsModel);
     void usersModelChanged(const QString& teamId, UsersModel* usersModel);
@@ -131,7 +131,7 @@ public slots:
     Chat* getGeneralChannel(const QString& teamId);
 
     //messages
-    void searchMessages(const QString& teamId, const QString& searchString, int page = 0);
+    void searchMessages(const QString& teamId, const QString& searchString, int page = 1);
     void loadMessages(const QString& teamId, const QString& channelId);
     void loadBrowseableChannels(const QString& teamId);
     void postMessage(const QString& teamId, const QString& channelId, const QString& content,
@@ -180,7 +180,7 @@ public slots:
                                 const QDateTime& snoozeEnds = QDateTime(), bool force = false);
     void onMessagesReceived(const QString &channelId, const QList<Message *> &messages, bool hasMore, const QString &threadTs);
 
-    void sendUserTyping(const QString& teamId, const QString& channelId);
+    void sendUserTyping(const QString& teamId, const QString& channelId, const QString& threadTs);
     void updateUserInfo(const QString& teamId, SlackUser *user);
     void updateUserAvatar(const QString& teamId, const QString &filePath, int cropSide = 0, int cropX = 0, int cropY = 0);
 

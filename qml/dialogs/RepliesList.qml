@@ -3,8 +3,10 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import ".."
 import "../pages"
+import "../components"
 
 Drawer {
+    dim: false
     id: repliesDialog
 
     y: Theme.paddingMedium
@@ -17,19 +19,9 @@ Drawer {
     property int parentMessageIndex: -1
     property var parentMessagesModel
     property var parentMessage
-    property var modelMsg
+    property string threadTs: ""
 
     property alias atBottom: repliesListView.atYEnd
-
-    function activeThreadTs() {
-        if (modelMsg && modelMsg.ThreadTs && modelMsg.ThreadTs !== "") {
-            return modelMsg.ThreadTs
-        }
-        if (modelMsg && modelMsg.SlackTimestamp) {
-            return modelMsg.SlackTimestamp
-        }
-        return ""
-    }
 
     onOpened: msgInput.messageInput.forceActiveFocus()
 
@@ -37,7 +29,7 @@ Drawer {
         if (parentMessageIndex !== -1 && parentMessagesModel) {
             parentMessage = parentMessagesModel.messageAt(parentMessageIndex)
             repliesListView.model = parentMessagesModel.createThread(parentMessage)
-            console.log("thread", parentMessagesModel, parentMessageIndex, activeThreadTs())
+            console.log("thread", parentMessagesModel, parentMessageIndex, threadTs)
         }
     }
 
@@ -92,11 +84,13 @@ Drawer {
             isReplies: true
         }
 
+        TypingIndicator { text: channelRoot.threadTypingText }
+
         MessageInput {
             id: msgInput
             enabled: repliesDialog.visible
             Layout.fillWidth: true
-            threadTs: repliesDialog.activeThreadTs()
+            threadTs: repliesDialog.threadTs
             placeholder: qsTr("Reply in thread...")
             onSendMessage: function(content, blocksJson, accentColor) {
                 if (parentMessage != undefined) {
@@ -105,7 +99,7 @@ Drawer {
                         updating = false
                     } else {
                         slackClient.postMessage(teamRoot.workspaceId, channel.id, content,
-                                                repliesDialog.activeThreadTs(), blocksJson, accentColor)
+                                                repliesDialog.threadTs, blocksJson, accentColor)
                     }
                 }
             }

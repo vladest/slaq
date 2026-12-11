@@ -4,6 +4,7 @@ import QtQuick.Window
 import ".."
 
 Drawer {
+    dim: false
     id: connectionPanel
     width: parent.width
     height: content.height + Theme.paddingLarge

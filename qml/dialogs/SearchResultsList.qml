@@ -6,6 +6,7 @@ import "../pages"
 import "../components"
 
 Drawer {
+    dim: false
     id: searchResultsDialog
 
     y: Theme.paddingMedium
