@@ -35,6 +35,7 @@ public:
     Q_INVOKABLE MessageListModel *getSearchMessages(const QString &teamId);
     Q_INVOKABLE FilesSharesModel *getFilesSharesModel(const QString &teamId);
     Q_INVOKABLE void reconnectClient();
+    Q_INVOKABLE QStringList recentReactions(const QString &teamId, const QString &channelId) const;
     Q_INVOKABLE QVariantList activeHuddles(const QString &teamId);
     Q_INVOKABLE Chat *getChannel(const QString& teamId, const QString& channelId);
     Q_INVOKABLE void dumpChannel(const QString& teamId, const QString& channelId);
@@ -46,6 +47,7 @@ public:
     Q_INVOKABLE QString sanitizeFilename(const QString &name) const;
 
 signals:
+    void recentReactionsChanged(const QString &teamId, const QString &channelId, const QStringList &names);
     void huddlesChanged(const QString &teamId);
     void attachmentVideoReady(QObject *player, const QUrl &source, const QString &error);
     void desktopNotification(const QString &teamId, const QString &channelId, const QString &title, const QString &body);
@@ -206,6 +208,7 @@ private slots:
                               const QDateTime &expiresAt);
 
 private:
+    void rememberReaction(const QString &teamId, const QString &channelId, const QString &name, quint64 eventTime);
     SlackTeamClient *createNewClientInstance(const QString &teamId,
                                              const QString &accessToken = QString(""),
                                              const QString &sessionCookie = QString(""));

@@ -1,4 +1,5 @@
 #include <QLoggingCategory>
+#include <algorithm>
 #include <QtMultimedia/QMediaPlayer>
 #include <QDesktopServices>
 #include <QTemporaryFile>
@@ -569,6 +570,44 @@ void SlackClientThreadSpawner::deleteReaction(const QString& teamId, const QStri
                               Q_ARG(QString, reaction));
 }
 
+static QString recentReactionsKey(const QString &teamId, const QString &channelId)
+{
+    return QStringLiteral("recentReactions/%1/%2").arg(teamId, channelId);
+}
+
+QStringList SlackClientThreadSpawner::recentReactions(const QString &teamId, const QString &channelId) const
+{
+    return QSettings().value(recentReactionsKey(teamId, channelId)).toStringList();
+}
+
+void SlackClientThreadSpawner::rememberReaction(const QString &teamId, const QString &channelId, const QString &name, quint64 eventTime)
+{
+    if (!eventTime)
+        return;
+    QSettings settings;
+    const QString key = recentReactionsKey(teamId, channelId);
+    const QString timesKey = key + QStringLiteral("/eventTimes");
+    auto times = settings.value(timesKey).toMap();
+    if (eventTime <= times.value(name).toULongLong())
+        return;
+
+    const auto previous = settings.value(key).toStringList();
+    auto recent = previous;
+    recent.removeAll(name);
+    auto pos = std::find_if(recent.begin(), recent.end(), [&](const QString &other) {
+        return times.value(other).toULongLong() < eventTime;
+    });
+    recent.insert(pos, name);
+    times.insert(name, eventTime);
+    if (recent.size() > 5)
+        times.remove(recent.takeLast());
+    settings.setValue(timesKey, times);
+    if (recent != previous) {
+        settings.setValue(key, recent);
+        emit recentReactionsChanged(teamId, channelId, recent);
+    }
+}
+
 void SlackClientThreadSpawner::addReaction(const QString& teamId, const QString &channelId,
                                            const QString &ts, const QString &reaction)
 {
@@ -945,6 +984,7 @@ SlackTeamClient* SlackClientThreadSpawner::createNewClientInstance(const QString
     SlackTeamClient* _slackClient = new SlackTeamClient(this, teamId, accessToken, sessionCookie);
     QQmlEngine::setObjectOwnership(_slackClient, QQmlEngine::CppOwnership);
 
+    connect(_slackClient, &SlackTeamClient::ownReactionAdded, this, &SlackClientThreadSpawner::rememberReaction, Qt::QueuedConnection);
     connect(_slackClient, &SlackTeamClient::huddlesChanged, this, &SlackClientThreadSpawner::huddlesChanged, Qt::QueuedConnection);
     connect(_slackClient, &SlackTeamClient::desktopNotification, this, &SlackClientThreadSpawner::desktopNotification, Qt::QueuedConnection);
     connect(_slackClient, &SlackTeamClient::testConnectionFail, this, &SlackClientThreadSpawner::testConnectionFail, Qt::QueuedConnection);

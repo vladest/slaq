@@ -178,7 +178,12 @@ ListView {
         }
     }
 
+    MessageActionBar { id: actions }
+    onMovementStarted: actions.close()
+    onModelChanged: actions.close()
+
     delegate: MessageListItem {
+        actionBar: actions
         width: msgListView.width - msgListView.ScrollBar.vertical.width - Theme.paddingSmall
         isReplies: msgListView.isReplies
         messageInput: msgListView.messageInput

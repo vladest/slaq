@@ -21,11 +21,49 @@ MouseArea {
     readonly property bool showUnreadDivider: !isSearchResult && !isReplies
                                               && firstUnreadIndex >= 0
                                               && index === firstUnreadIndex
-    // counts as same if previous user is same and last message was within 3 minutes
-    readonly property bool sameuser: !showUnreadDivider && model.SameUser && model.TimeDiff < 180000
+    readonly property bool sameuser: !showUnreadDivider && model.SameUser
 
     readonly property int textIndent: 48
     property var messageInput
+
+    property var actionBar: null
+    readonly property bool canEdit: !isSearchResult && !!model.User && model.User.userId === teamRoot.teamClient.teamInfo().selfId
+    readonly property bool actionHovered: actionHover.hovered
+    HoverHandler {
+        id: actionHover
+        enabled: !!itemDelegate.actionBar
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+    }
+    Timer {
+        interval: 500
+        running: itemDelegate.actionHovered && !itemDelegate.ListView.view.moving
+        onTriggered: itemDelegate.actionBar.showFor(itemDelegate, actionHover.point.position, false)
+    }
+    TapHandler {
+        enabled: !!itemDelegate.actionBar
+        acceptedDevices: PointerDevice.TouchScreen | PointerDevice.Stylus
+        longPressThreshold: 0.5
+        onLongPressed: itemDelegate.actionBar.showFor(itemDelegate, point.position, true)
+    }
+    function react(name) {
+        if (name)
+            slackClient.addReaction(teamRoot.workspaceId, channel.id, model.SlackTimestamp, name)
+    }
+    function pickReaction(anchor) {
+        const point = anchor.mapToItem(emojiSelector.parent, 0, 0)
+        emojiSelector.x = point.x
+        emojiSelector.y = point.y - emojiSelector.height
+        emojiSelector.state = "reaction"
+        emojiSelector.callerTeam = teamRoot.workspaceId
+        emojiSelectorCalled = true
+        emojiSelector.open()
+    }
+    function reply() {
+        channelRoot.openReplies(itemDelegate.ListView.view.model, index, model)
+    }
+    function removeMessage() {
+        teamRoot.deleteMessage(channel.id, model.SlackTimestamp)
+    }
 
     function editMessage() {
         if (model.User !== null && model.User.userId === teamRoot.teamClient.teamInfo().selfId) {
@@ -47,8 +85,7 @@ MouseArea {
         function onEmojiSelected(emoji) {
             emojiSelectorCalled = false
             if (emojiSelector.state === "reaction" && emoji !== "") {
-                slackClient.addReaction(teamRoot.workspaceId, channel.id, model.SlackTimestamp,
-                                        imagesCache.getNameByEmoji(emoji));
+                itemDelegate.react(imagesCache.getNameByEmoji(emoji))
             }
         }
     }
@@ -88,7 +125,7 @@ MouseArea {
             width: parent.width
             height: implicitHeight
             spacing: 12
-            topPadding: sameuser ? 0 : 10
+            topPadding: sameuser ? 4 : 10
             leftPadding: sameuser && !(isReplies && model.ThreadIsParentMessage) ? itemDelegate.textIndent : 0
 
             RoundedAvatar {
@@ -111,16 +148,14 @@ MouseArea {
 
                 Item {
                     width: parent.width
-                    implicitHeight: headerRow.visible ? Math.max(20, headerRow.implicitHeight) : 0
+                    implicitHeight: Math.max(20, headerRow.implicitHeight)
                     height: implicitHeight
                     RowLayout {
                         id: headerRow
                         width: parent.width
                         spacing: 8
-                        visible: !sameuser || itemDelegate.containsMouse
                         Label {
                             id: nameLabel
-                            visible: !sameuser
                             Layout.maximumWidth: Math.max(48, headerRow.width - 85)
                             elide: Text.ElideRight
                             text: model.User ? model.User.fullName || model.User.username : qsTr("Unknown user")
@@ -142,7 +177,7 @@ MouseArea {
                             Layout.preferredWidth: 16
                             Layout.preferredHeight: 16
                             user: model.User
-                            visible: !!model.User && model.User.statusEmoji.length > 0 && !sameuser
+                            visible: !!model.User && model.User.statusEmoji.length > 0
                         }
                         Label {
                             id: channelLabel
@@ -152,60 +187,6 @@ MouseArea {
                             font.pixelSize: Theme.fontSizeLarge
                             font.bold: true
                             font.italic: false
-                        }
-                        Row {
-                            visible: itemDelegate.containsMouse
-                            spacing: Theme.paddingMedium/2
-                            EmojiRoundButton {
-                                id: emojiButton
-                                padding: 0
-                                visible: !isSearchResult
-                                text: "😎"
-                                font.pixelSize: Theme.fontSizeLarge
-                                onClicked: {
-                                    emojiSelector.x = mapToItem(teamsSwipe, x, y).x
-                                    emojiSelector.y = mapToItem(teamsSwipe, x, y).y - emojiSelector.height
-                                    emojiSelector.state = "reaction"
-                                    itemDelegate.emojiSelectorCalled = true
-                                    emojiSelector.open()
-                                }
-                                background: Item {}
-                            }
-                            EmojiRoundButton {
-                                id: startThreadButton
-                                padding: 0
-                                visible: !isSearchResult && !itemDelegate.ListView.view.model.isThreadModel()
-                                text: "\uD83D\uDCAC"
-                                font.pixelSize: Theme.fontSizeLarge
-                                onClicked: {
-                                    channelRoot.openReplies(itemDelegate.ListView.view.model, index, model)
-                                }
-                                background: Item {}
-                            }
-                            EmojiRoundButton {
-                                id: trashButton
-                                padding: 0
-                                visible: !isSearchResult &&
-                                         (model.User != null && model.User.userId === teamRoot.teamClient.teamInfo().selfId)
-                                text: "\uD83D\uDDD1"
-                                font.pixelSize: Theme.fontSizeLarge
-                                onClicked: {
-                                    teamRoot.deleteMessage(channel.id, model.SlackTimestamp)
-                                }
-                                background: Item {}
-                            }
-                            EmojiRoundButton {
-                                padding: 0
-                                id: editButton
-                                visible: !isSearchResult && (model.User != null &&
-                                                             model.User.userId === teamRoot.teamClient.teamInfo().selfId)
-                                text: input.updating ? "✖" : "✎" //"💾"
-                                font.pixelSize: Theme.fontSizeLarge
-                                onClicked: {
-                                    editMessage()
-                                }
-                                background: Item {}
-                            }
                         }
                         Item { Layout.fillWidth: true }
                     }
@@ -352,13 +333,7 @@ MouseArea {
                     cursorShape: Qt.PointingHandCursor
                 }
 
-                onClicked: {
-                    emojiSelector.x = mapToItem(teamsSwipe, 0, 0).x
-                    emojiSelector.y = mapToItem(teamsSwipe, 0, 0).y - emojiSelector.height
-                    emojiSelector.state = "reaction"
-                    itemDelegate.emojiSelectorCalled = true
-                    emojiSelector.open()
-                }
+                onClicked: itemDelegate.pickReaction(addReactionPill)
             }
         }
 

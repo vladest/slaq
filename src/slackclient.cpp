@@ -702,6 +702,12 @@ void SlackTeamClient::parseReactionUpdate(const QJsonObject &message)
         return;
     }
 
+    if (type == QLatin1String("reaction_added") && !userid.isEmpty() && userid == m_teamInfo.selfId()) {
+        const QString eventTs = message.value(QStringLiteral("event_ts")).toString(
+            message.value(QStringLiteral("ts")).toString());
+        emit ownReactionAdded(m_teamInfo.teamId(), channelid, reaction, slackTsToInternalTs(eventTs));
+    }
+
     QPointer<SlackTeamClient> self(this);
     QMetaObject::invokeMethod(qApp, [self, ts, channelid, reaction, type, userid] {
         if (!self) {

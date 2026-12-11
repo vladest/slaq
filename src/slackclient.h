@@ -62,6 +62,7 @@ public:
     Q_INVOKABLE ChatsModel *currentChatsModel();
 
 signals:
+    void ownReactionAdded(const QString &teamId, const QString &channelId, const QString &name, quint64 eventTime);
     void huddlesChanged(const QString &teamId);
     void desktopNotification(const QString &teamId, const QString &channelId, const QString &title, const QString &body);
     void testConnectionFail(const QString& teamId);
