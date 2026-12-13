@@ -172,6 +172,12 @@ MouseArea {
                             TapHandler { onTapped: if (model.User) messageInput.insertMention(model.User.username) }
                         }
                         Label {
+                            visible: !!model.User?.isBot
+                            text: qsTr("APP")
+                            font.pixelSize: 10
+                            color: Theme.secondary(palette)
+                        }
+                        Label {
                             text: Qt.formatTime(model.Time, "HH:mm")
                             font.pixelSize: 12
                             color: Theme.secondary(palette)

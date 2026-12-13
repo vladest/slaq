@@ -28,12 +28,6 @@ Column {
         itemFocusOnUnselect: messageInput
     }
 
-    Spacer {
-        visible: !pretextLabel.visible
-        width: parent.width
-        height: visible ? Theme.paddingSmall : 0
-    }
-
     Row {
         width: parent.width - Theme.paddingSmall*2
         spacing: Theme.paddingMedium
@@ -79,8 +73,7 @@ Column {
 
                 Column {
                     id: colLayout
-                    width: Math.min(Math.max(titleId.implicitWidth, valueId.implicitWidth) + parent.spacing,
-                                    parent.width - Theme.avatarSize - parent.spacing)
+                    width: Math.max(0, parent.width - (thumbnail.visible ? thumbnail.width + parent.spacing : 0))
                     SlaqTextTooltips {
                         id: titleId
                         width: parent.width
@@ -88,6 +81,7 @@ Column {
                         font.pointSize: Theme.fontSizeSmall
                         font.bold: true
                         wrapMode: Text.Wrap
+                        visible: text.length > 0
                         text: attachment?.title ?? ""
                         itemFocusOnUnselect: messageInput
                     }
@@ -97,6 +91,7 @@ Column {
                         width: parent.width
                         chat: attachRoot.chatModel
                         font.pointSize: Theme.fontSizeSmall
+                        visible: text.length > 0
                         text: attachment?.text ?? ""
                         itemFocusOnUnselect: messageInput
                         wrapMode: Text.Wrap
@@ -104,6 +99,7 @@ Column {
                 }
 
                 Image {
+                    id: thumbnail
                     visible: !imgRoot.isVideo && attachment !== null && attachment.thumb_url.toString().length > 0
                     source: visible && attachment ? "image://emoji/slack/" + attachment.thumb_url : ""
                     sourceSize: (attachment !== null && attachment.thumb_size.width > 0 && attachment.thumb_size.height > 0)
@@ -195,36 +191,35 @@ Column {
                                       && teamRoot.workspaceId === navigationState.teamId)
                 }
             }
-        }
-    }
 
-    Row {
-        id: footerRow
-        width: parent.width
-        spacing: Theme.paddingMedium
-        visible: !!attachment?.footer
+            Row {
+                id: footerRow
+                width: parent.width
+                spacing: Theme.paddingMedium
+                visible: !!attachment?.footer
 
-        Image {
-            id: footerImage
-            fillMode: Image.PreserveAspectFit
-            visible: attachment !== null && attachment.footer_icon.toString().length > 0
-            source: visible && attachment ? "image://emoji/slack/" + attachment.footer_icon : ""
-            sourceSize: Qt.size(16, 16)
-        }
-        SlaqTextTooltips {
-            width: implicitWidth
-            font.pointSize: Theme.fontSizeSmall
-            chat: attachRoot.chatModel
-            text: attachment?.footer ?? ""
-            visible: text.length > 0
-        }
-        SlaqTextTooltips {
-            width: implicitWidth
-            font.pointSize: Theme.fontSizeSmall
-            chat: attachRoot.chatModel
-            text: attachment ? Qt.formatDateTime(attachment.ts, "dd MMM yyyy hh:mm") : ""
-            visible: !!attachment && attachment.ts > 0
+                Image {
+                    id: footerImage
+                    fillMode: Image.PreserveAspectFit
+                    visible: attachment !== null && attachment.footer_icon.toString().length > 0
+                    source: visible && attachment ? "image://emoji/slack/" + attachment.footer_icon : ""
+                    sourceSize: Qt.size(16, 16)
+                }
+                SlaqTextTooltips {
+                    width: implicitWidth
+                    font.pointSize: Theme.fontSizeSmall
+                    chat: attachRoot.chatModel
+                    text: attachment?.footer ?? ""
+                    visible: text.length > 0
+                }
+                SlaqTextTooltips {
+                    width: implicitWidth
+                    font.pointSize: Theme.fontSizeSmall
+                    chat: attachRoot.chatModel
+                    text: attachment ? Qt.formatDateTime(attachment.ts, "dd MMM yyyy hh:mm") : ""
+                    visible: !!attachment && attachment.ts > 0
+                }
+            }
         }
     }
 }
-

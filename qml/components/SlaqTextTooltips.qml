@@ -7,7 +7,15 @@ SlackText {
     verticalAlignment: Text.AlignVCenter
     wrapMode: Text.Wrap
     selectByMouse: true
-    onLinkActivated: function(link) { handleLink(link) }
+    onLinkActivated: function(link) {
+        const mention = /^slaq:\/\/user\/([UW][A-Z0-9]+)$/.exec(link)
+        if (mention && chat) {
+            const user = chat.mentionUser(mention[1])
+            if (user) mentionProfileCard.showFor(slaqText, user, width / 2, height)
+        } else {
+            handleLink(link)
+        }
+    }
     onLinkHovered: function(link, x, y) {
         const mention = /^slaq:\/\/user\/([UW][A-Z0-9]+)$/.exec(link)
         if (mention && chat) {

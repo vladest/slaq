@@ -85,11 +85,22 @@ public:
     {
         const QString type = object.value("type").toString();
         if (type == "section") {
-            text(object.value("text"));
+            const auto sectionText = object.value("text");
+            const auto accessory = object.value("accessory").toObject();
+            const bool inlineOverflow = accessory.value("type") == QStringLiteral("overflow")
+                                        && !caption(sectionText).isEmpty();
+            text(sectionText);
+            if (inlineOverflow) {
+                Parser menu;
+                menu.actions({accessory});
+                auto section = result.rows.last().toMap();
+                section.insert("choices", menu.result.rows.first().toMap().value("items"));
+                result.rows.last() = section;
+            }
             for (const auto &field : object.value("fields").toArray())
                 text(field);
-            if (object.contains("accessory"))
-                actions({object.value("accessory")});
+            if (!accessory.isEmpty() && !inlineOverflow)
+                actions({accessory});
         } else if (type == "header") {
             text(object.value("text"), "header");
         } else if (type == "divider") {
@@ -108,8 +119,23 @@ public:
                 else
                     context.text(element);
             }
-            if (!context.result.rows.isEmpty())
-                result.rows.append(QVariantMap{{"kind", "context"}, {"items", context.result.rows}});
+            // Keep a context icon beside its caption when the row wraps.
+            QVariantList items;
+            for (qsizetype i = 0; i < context.result.rows.size(); ++i) {
+                auto item = context.result.rows.at(i).toMap();
+                if (item.value("kind") == QStringLiteral("image") && i + 1 < context.result.rows.size()) {
+                    auto next = context.result.rows.at(i + 1).toMap();
+                    if (next.value("kind") != QStringLiteral("image")) {
+                        next.insert("url", item.value("url"));
+                        next.insert("alt", item.value("text"));
+                        item = next;
+                        ++i;
+                    }
+                }
+                items.append(item);
+            }
+            if (!items.isEmpty())
+                result.rows.append(QVariantMap{{"kind", "context"}, {"items", items}});
             result.replacesFallback |= context.result.replacesFallback;
             needsFallback |= context.needsFallback;
         } else if (type == "markdown") {
