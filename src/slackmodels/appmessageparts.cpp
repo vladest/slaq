@@ -100,13 +100,18 @@ public:
         } else if (type == "actions") {
             actions(object.value("elements").toArray());
         } else if (type == "context") {
+            Parser context;
             for (const auto &value : object.value("elements").toArray()) {
                 const auto element = value.toObject();
                 if (element.value("type") == QStringLiteral("image"))
-                    image(element);
+                    context.image(element);
                 else
-                    text(element);
+                    context.text(element);
             }
+            if (!context.result.rows.isEmpty())
+                result.rows.append(QVariantMap{{"kind", "context"}, {"items", context.result.rows}});
+            result.replacesFallback |= context.result.replacesFallback;
+            needsFallback |= context.needsFallback;
         } else if (type == "markdown") {
             text(object.value("text"), "mrkdwn");
         } else {
@@ -116,7 +121,7 @@ public:
 };
 }
 
-AppMessageParts AppMessageParts::parse(const QJsonObject &message)
+AppMessageParts AppMessageParts::parse(const QJsonObject &message, const QUrl &previewUrl)
 {
     Parser parser;
     bool hasRichTextFallback = false;
@@ -126,6 +131,16 @@ AppMessageParts AppMessageParts::parse(const QJsonObject &message)
         if (block.value("type") == QStringLiteral("rich_text") && !message.value("text").toString().isEmpty()) {
             hasRichTextFallback = true;
             continue;
+        }
+        if (parser.result.rows.isEmpty() && block.value("type") == QStringLiteral("header")
+            && SlackSecurity::isSafeExternalUrl(previewUrl)) {
+            const QString title = caption(block.value("text"));
+            if (!title.isEmpty()) {
+                parser.row("linkedHeader", QStringLiteral("<a href=\"%1\">%2</a>")
+                           .arg(previewUrl.toString(QUrl::FullyEncoded).toHtmlEscaped(), title.toHtmlEscaped()));
+                parser.result.replacesFallback = true;
+                continue;
+            }
         }
         parser.block(block);
     }

@@ -3,8 +3,7 @@ import QtQuick.Controls
 
 import ".."
 
-Drawer {
-    dim: false
+PanelDrawer {
     id: channelTextView
 
     property url textToShowUrl: ""

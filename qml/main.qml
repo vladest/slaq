@@ -187,20 +187,9 @@ ApplicationWindow {
         id: toolbar
         RowLayout {
             anchors.fill: parent
+            anchors.leftMargin: 4
+            anchors.rightMargin: 4
             spacing: 0
-            ToolButton {
-                Layout.leftMargin: Theme.headerSize/3
-                background: Rectangle {
-                    anchors.centerIn: parent
-                    color: slackClient.isOnline ? "green" : "red"
-                    implicitHeight: Theme.headerSize/3
-                    implicitWidth: Theme.headerSize/3
-                    radius: implicitWidth/2
-                }
-
-                onClicked: connectionPanel.open()
-            }
-            ToolSeparator {}
 
             RowLayout {
                 TabBar {
@@ -208,7 +197,6 @@ ApplicationWindow {
                     spacing: 2
 
                     onCurrentIndexChanged: {
-                        console.warn("tab bar current index", tabBar.currentIndex, tbRepeater.count)
                         if (currentIndex >= tbRepeater.count &&
                                 (teamsSwipe.indexToLoad >= 0 &&
                                  teamsSwipe.indexToLoad < tbRepeater.count)) { //workaround for weird bug in TabBar
@@ -324,93 +312,28 @@ ApplicationWindow {
                 ToolButton {
                     text: "➕"
                     font.family: imagesCache.emojiFontFamily
+                    implicitHeight: Theme.headerSize
+                    implicitWidth: Theme.headerSize
                     font.pixelSize: 20
                     onClicked: {
                         loginDialog.open()
                     }
                 }
             }
-            ToolSeparator {}
 
             Item { Layout.fillWidth: true; Layout.preferredWidth: 0 }
-            Rectangle {
-                id: searchBox
+            SearchInput {
+                id: searchInput
                 Layout.fillWidth: true
-                Layout.preferredHeight: 30
                 Layout.preferredWidth: 520
                 Layout.maximumWidth: 520
                 Layout.alignment: Qt.AlignVCenter
                 Layout.leftMargin: 4
                 Layout.rightMargin: 4
-                radius: 6
-                color: searchInput.activeFocus
-                       ? Qt.rgba(window.palette.windowText.r, window.palette.windowText.g, window.palette.windowText.b, 0.12)
-                       : Qt.rgba(window.palette.windowText.r, window.palette.windowText.g, window.palette.windowText.b, 0.08)
-                border.width: 1
-                border.color: searchInput.activeFocus
-                              ? "#1d9bd1"
-                              : Qt.rgba(window.palette.windowText.r, window.palette.windowText.g, window.palette.windowText.b, 0.18)
-
-                Behavior on color { ColorAnimation { duration: 120 } }
-                Behavior on border.color { ColorAnimation { duration: 120 } }
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 10
-                    anchors.rightMargin: 6
-                    spacing: 6
-
-                    ToolButton {
-                        id: doSearchButton
-                        padding: 0
-                        Layout.preferredWidth: 24
-                        Layout.preferredHeight: 24
-                        Accessible.name: qsTr("Search messages")
-                        contentItem: Item {
-                            SidebarIcon { anchors.centerIn: parent; symbol: "search"; stroke: Theme.muted(window.palette) }
-                        }
-                        onClicked: {
-                            if (navigationState.teamId.length > 0 && searchInput.text.trim().length > 0) {
-                                slackClient.searchMessages(navigationState.teamId, searchInput.text)
-                            } else {
-                                searchInput.forceActiveFocus()
-                            }
-                        }
-                    }
-
-                    TextField {
-                        id: searchInput
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        placeholderText: qsTr("Search...")
-                        verticalAlignment: TextInput.AlignVCenter
-                        leftPadding: 0
-                        rightPadding: 0
-                        topPadding: 0
-                        bottomPadding: 0
-                        selectByMouse: true
-                        background: Item {}
-                        onAccepted: {
-                            if (navigationState.teamId.length > 0 && searchInput.text.trim().length > 0) {
-                                slackClient.searchMessages(navigationState.teamId, searchInput.text)
-                            }
-                        }
-                    }
-
-                    ToolButton {
-                        id: closeButton
-                        padding: 0
-                        Layout.preferredWidth: 24
-                        Layout.preferredHeight: 24
-                        Layout.alignment: Qt.AlignVCenter
-                        text: "✕"
-                        font.pixelSize: 13
-                        visible: searchInput.text !== ""
-                        onClicked: {
-                            searchInput.text = ""
-                            searchInput.forceActiveFocus()
-                        }
-                    }
+                placeholderText: qsTr("Search messages…")
+                onAccepted: {
+                    if (navigationState.teamId.length && text.trim().length)
+                        slackClient.searchMessages(navigationState.teamId, text)
                 }
             }
 

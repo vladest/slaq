@@ -5,8 +5,7 @@ import ".."
 import "../pages"
 import "../components"
 
-Drawer {
-    dim: false
+PanelDrawer {
     id: searchResultsDialog
 
     y: Theme.paddingMedium
@@ -31,6 +30,10 @@ Drawer {
             searchResultsDialog.totalPages = pages
             searchResultsDialog.open()
             busy.visible = false
+        }
+        function onChannelOpenRequested(teamId, channel) {
+            if (teamId === searchResultsDialog.resultTeamId)
+                searchResultsDialog.close()
         }
         function onSearchStarted() {
             busy.visible = true

@@ -5,8 +5,7 @@ import ".."
 import "../pages"
 import "../components"
 
-Drawer {
-    dim: false
+PanelDrawer {
     id: repliesDialog
 
     y: Theme.paddingMedium

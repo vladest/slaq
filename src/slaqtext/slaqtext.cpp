@@ -155,9 +155,7 @@ bool SlackText::markupUpdate(const QString& markupQuote, const QStringList &mark
             if (brCursor.isNull() || brCursor.position() > toCursor.position()) {
                 bool isundo = d->m_tp->extra->doc->isUndoRedoEnabled();
                 d->m_tp->extra->doc->setUndoRedoEnabled(false);
-                fromCursor.movePosition(QTextCursor::NextCharacter,
-                                        QTextCursor::KeepAnchor,
-                                        toCursor.position() - fromCursor.position());
+                fromCursor.setPosition(toCursor.selectionEnd(), QTextCursor::KeepAnchor);
                 QString selectedText = fromCursor.selectedText();
                 //qDebug().noquote().nospace() << "selected [" << selectedText << "]";
                 selectedText = selectedText.remove(markupQuote);
@@ -187,10 +185,15 @@ QString SlackText::preProcessText(const QString& txt) {
 
     //qDebug().noquote().nospace() << "preprocess [" << txt << "]";
     QList<SlackUser *> mentions;
-    MessageFormatter::replaceLinks(m_chat, _txt, &mentions);
+    bool missingChannel = false;
+    MessageFormatter::replaceLinks(m_chat, _txt, &mentions, &missingChannel);
     for (const auto &connection : std::as_const(m_mentionConnections))
         disconnect(connection);
     m_mentionConnections.clear();
+    if (m_chat && missingChannel) {
+        m_mentionConnections << connect(m_chat, &ChatsModel::rowsInserted, this,
+                                        [this] { setText(m_sourceText); }, Qt::QueuedConnection);
+    }
     if (m_chat && txt.contains(QStringLiteral("subteam^"))) {
         m_mentionConnections << connect(m_chat, &ChatsModel::userGroupsChanged, this,
                                         [this] { setText(m_sourceText); });
@@ -352,30 +355,30 @@ void SlackText::postProcessText() {
             }
             return false;
         });
-        d->m_modified |= markupUpdate("*", QStringList() << "*", QStringList(), [=] (QTextCursor& from, QString& selText) {
-            QTextCharFormat chFmt = from.charFormat();
-            QFont fnt = chFmt.font();
-            fnt.setBold(true);
-            chFmt.setFont(fnt);
-            from.insertText(selText, chFmt);
-            return true;
-        });
-        d->m_modified |= markupUpdate("_", QStringList() << "_", QStringList(), [=] (QTextCursor& from, QString& selText) {
-            QTextCharFormat chFmt = from.charFormat();
-            QFont fnt = chFmt.font();
-            fnt.setItalic(true);
-            chFmt.setFont(fnt);
-            from.insertText(selText, chFmt);
-            return true;
-        });
-        d->m_modified |= markupUpdate("~", QStringList() << "~", QStringList(), [=] (QTextCursor& from, QString& selText) {
-            QTextCharFormat chFmt = from.charFormat();
-            QFont fnt = chFmt.font();
-            fnt.setStrikeOut(true);
-            chFmt.setFont(fnt);
-            from.insertText(selText, chFmt);
-            return true;
-        });
+        // Apply only the requested style so links and other inline formats survive.
+        auto applyStyle = [this, d](const QString &marker, const QTextCharFormat &style) {
+            d->m_modified |= markupUpdate(marker, {marker}, {},
+                [&style](QTextCursor &cursor, QString &) {
+                    const int start = cursor.selectionStart();
+                    const int end = cursor.selectionEnd();
+                    cursor.setPosition(end);
+                    cursor.deletePreviousChar();
+                    cursor.setPosition(start);
+                    cursor.deleteChar();
+                    cursor.setPosition(end - 2, QTextCursor::KeepAnchor);
+                    cursor.mergeCharFormat(style);
+                    return true;
+                });
+        };
+        QTextCharFormat bold;
+        bold.setFontWeight(QFont::Bold);
+        applyStyle(QStringLiteral("*"), bold);
+        QTextCharFormat italic;
+        italic.setFontItalic(true);
+        applyStyle(QStringLiteral("_"), italic);
+        QTextCharFormat strike;
+        strike.setFontStrikeOut(true);
+        applyStyle(QStringLiteral("~"), strike);
 
         if (d->m_modified) {
             //qDebug() << "updating";

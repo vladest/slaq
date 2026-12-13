@@ -50,6 +50,7 @@
         <file>qml/components/EmojiButton.qml</file>
         <file>qml/components/EmojiToolButton.qml</file>
         <file>qml/components/EmojiRoundButton.qml</file>
+        <file>qml/components/PanelDrawer.qml</file>
         <file>qml/components/TextViewer.qml</file>
         <file>icons/slaq_ch_im.png</file>
         <file>icons/slaq_ch.png</file>
@@ -65,6 +66,7 @@
         <file>qml/components/TypingIndicator.qml</file>
         <file>qml/components/UserPresenceAvatar.qml</file>
         <file>qml/components/HuddlesSection.qml</file>
+        <file>qml/components/SearchInput.qml</file>
         <file>qml/components/SidebarIcon.qml</file>
         <file>qml/components/UserStatusEmoji.qml</file>
         <file>icons/no-image.png</file>

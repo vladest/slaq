@@ -129,26 +129,12 @@ Page {
         }
     }
 
-    TextField {
+    SearchInput {
         id: conversationFilter
         anchors.top: parent.top
         x: 8
         width: parent.width - 16
-        height: 32
-        leftPadding: 32
-        rightPadding: 10
-        verticalAlignment: TextInput.AlignVCenter
-        topPadding: 0
-        bottomPadding: 0
-        background: Rectangle {
-            radius: 6
-            color: "transparent"
-            border.color: conversationFilter.activeFocus ? window.palette.highlight : Theme.divider(window.palette)
-            SidebarIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; width: 14; height: 14; symbol: "search"; stroke: Theme.muted(window.palette) }
-        }
         placeholderText: qsTr("Find a conversation…")
-        Accessible.name: placeholderText
-        Keys.onEscapePressed: clear()
     }
 
     HuddlesSection {

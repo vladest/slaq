@@ -5,6 +5,7 @@ import ".."
 import "../components"
 
 Row {
+    required property var chatModel
     property alias fieldList: repeater.model
 
     id: grid
@@ -14,26 +15,27 @@ Row {
         id: repeater
 
         Column {
-            width: parent.width/columnsNum
-            property int columnsNum: repeater.model[index].fieldIsShort ? 2 : 1
+            id: field
+            required property var modelData
+            width: grid.width / (modelData?.fieldIsShort ? 2 : 1)
 
             SlaqTextTooltips {
                 width: parent.width
                 font.pointSize: Theme.fontSizeTiny
-                chat: channelsList.channelModel
+                chat: grid.chatModel
                 font.weight: Font.Bold
                 renderType: Text.QtRendering
                 textFormat: Text.RichText
-                text: repeater.model[index].fieldTitle
+                text: field.modelData?.fieldTitle ?? ""
             }
             SlaqTextTooltips {
                 width: parent.width
                 font.pointSize: Theme.fontSizeTiny
-                chat: channelsList.channelModel
+                chat: grid.chatModel
                 font.weight: Font.Normal
                 renderType: Text.QtRendering
                 textFormat: Text.RichText
-                text: repeater.model[index].fieldValue
+                text: field.modelData?.fieldValue ?? ""
             }
         }
     }

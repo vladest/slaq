@@ -17,6 +17,7 @@ Page {
 
     property var usersTyping: []
     onChannelChanged: {
+        if (replieslist.opened) replieslist.close()
         usersTyping = []
         typingExpiry.stop()
         input.hideNickPopup()
@@ -151,7 +152,7 @@ Page {
                             itemFocusOnUnselect: input.messageInput
                             function handleLink(link) {
                                 if (link.startsWith("slaq://channel/"))
-                                    slackClient.joinChannel(teamRoot.workspaceId, link.slice(15))
+                                    slackClient.openChannelMention(teamRoot.workspaceId, link.slice(15))
                                 else slackClient.openExternalUrl(link)
                             }
                         }

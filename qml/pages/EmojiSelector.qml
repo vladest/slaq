@@ -159,33 +159,11 @@ Popup {
             anchors.margins: 6
             spacing: 6
 
-            RowLayout {
+            SearchInput {
+                id: searchField
                 Layout.fillWidth: true
-                spacing: 4
-
-                TextField {
-                    id: searchField
-                    Layout.fillWidth: true
-                    placeholderText: qsTr("Search emojis...")
-                    selectByMouse: true
-                    onTextChanged: emojiPopup.refreshModel()
-                    Keys.onEscapePressed: {
-                        if (text.length > 0) {
-                            text = ""
-                        } else {
-                            emojiPopup.close()
-                        }
-                    }
-                }
-
-                ToolButton {
-                    text: "✕"
-                    visible: searchField.text.length > 0
-                    onClicked: {
-                        searchField.text = ""
-                        searchField.forceActiveFocus()
-                    }
-                }
+                placeholderText: qsTr("Search emojis…")
+                onTextChanged: emojiPopup.refreshModel()
             }
 
             ColumnLayout {

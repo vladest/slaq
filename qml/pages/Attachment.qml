@@ -9,7 +9,8 @@ import com.iskrembilen 1.0
 
 Column {
     id: attachRoot
-    property Attachment attachment: null
+    required property Attachment attachment
+    visible: !!attachment
     required property var chatModel
     signal openInSlack()
 
@@ -22,7 +23,7 @@ Column {
         chat: attachRoot.chatModel
         font.pointSize: Theme.fontSizeSmall
         visible: text.length > 0
-        text: attachment.pretext
+        text: attachment?.pretext ?? ""
         height: visible ? implicitHeight : 0
         itemFocusOnUnselect: messageInput
     }
@@ -42,7 +43,7 @@ Column {
             radius: 5
             width: 5
             height: attachmentColumn.implicitHeight
-            color: attachment.color === "theme" ? palette.highlight : attachment.color
+            color: !attachment || attachment.color === "theme" ? palette.highlight : attachment.color
         }
 
         Column {
@@ -54,7 +55,7 @@ Column {
                 id: authorRow
                 width: parent.width - Theme.paddingSmall*2
                 height: visible ? 16 : 0
-                visible: attachment.author_name !== ""
+                visible: !!attachment?.author_name
                 spacing: Theme.paddingMedium
                 Image {
                     source: attachment !== null && attachment.author_icon.toString().length > 0 ? "image://emoji/slack/" + attachment.author_icon : ""
@@ -65,7 +66,7 @@ Column {
                     font.pointSize: Theme.fontSizeSmall
                     verticalAlignment: Text.AlignVCenter
                     font.weight: Font.Bold
-                    text: attachment.author_name
+                    text: attachment?.author_name ?? ""
                     wrapMode: Text.Wrap
                     itemFocusOnUnselect: messageInput
                 }
@@ -73,7 +74,7 @@ Column {
 
             Row {
                 width: parent.width - Theme.paddingSmall*2
-                visible: attachment.title !== "" || attachment.text !== ""
+                visible: !!attachment?.title || !!attachment?.text
                 spacing: Theme.paddingMedium
 
                 Column {
@@ -87,7 +88,7 @@ Column {
                         font.pointSize: Theme.fontSizeSmall
                         font.bold: true
                         wrapMode: Text.Wrap
-                        text: attachment.title
+                        text: attachment?.title ?? ""
                         itemFocusOnUnselect: messageInput
                     }
 
@@ -96,7 +97,7 @@ Column {
                         width: parent.width
                         chat: attachRoot.chatModel
                         font.pointSize: Theme.fontSizeSmall
-                        text: attachment.text
+                        text: attachment?.text ?? ""
                         itemFocusOnUnselect: messageInput
                         wrapMode: Text.Wrap
                     }
@@ -104,7 +105,7 @@ Column {
 
                 Image {
                     visible: !imgRoot.isVideo && attachment !== null && attachment.thumb_url.toString().length > 0
-                    source: visible ? "image://emoji/slack/" + attachment.thumb_url : ""
+                    source: visible && attachment ? "image://emoji/slack/" + attachment.thumb_url : ""
                     sourceSize: (attachment !== null && attachment.thumb_size.width > 0 && attachment.thumb_size.height > 0)
                                 ? Qt.size(Theme.avatarSize, Theme.avatarSize / (attachment.thumb_size.width / attachment.thumb_size.height))
                                 : Qt.size(Theme.avatarSize, Theme.avatarSize)
@@ -113,7 +114,8 @@ Column {
 
             AttachmentFieldGrid {
                 width: parent.width
-                fieldList: attachment.fields
+                fieldList: attachment?.fields ?? []
+                chatModel: attachRoot.chatModel
             }
 
             AppMessageContent {
@@ -149,10 +151,10 @@ Column {
                 readonly property bool isImage: attachment != null && attachment.imageUrl.toString().length > 0
                 readonly property bool isVideo: youtubeId.length > 0
                 readonly property real src_width: isVideo
-                                                  ? (isThumb && attachment.thumb_size.width > 0 ? attachment.thumb_size.width : 480)
+                                                  ? (isThumb && attachment && attachment.thumb_size.width > 0 ? attachment.thumb_size.width : 480)
                                                   : (attachment != null ? attachment.imageSize.width : 0)
                 readonly property real src_height: isVideo
-                                                   ? (isThumb && attachment.thumb_size.height > 0 ? attachment.thumb_size.height : 270)
+                                                   ? (isThumb && attachment && attachment.thumb_size.height > 0 ? attachment.thumb_size.height : 270)
                                                    : (attachment != null ? attachment.imageSize.height : 0)
                 readonly property real maxCardWidth: isVideo
                                                      ? Math.min(480, Math.max(240, attachmentColumn.width))
@@ -170,7 +172,7 @@ Column {
 
                     asynchronous: true
                     fillMode: Image.PreserveAspectFit
-                    source: visible ? attachment.imageUrl : ""
+                    source: visible && attachment ? attachment.imageUrl : ""
                     onStatusChanged: {
                         if (status == Image.Error) {
                             console.warn("image load error:", source)
@@ -200,28 +202,28 @@ Column {
         id: footerRow
         width: parent.width
         spacing: Theme.paddingMedium
-        visible: attachment.footer !== ""
+        visible: !!attachment?.footer
 
         Image {
             id: footerImage
             fillMode: Image.PreserveAspectFit
             visible: attachment !== null && attachment.footer_icon.toString().length > 0
-            source: visible ? "image://emoji/slack/" + attachment.footer_icon : ""
+            source: visible && attachment ? "image://emoji/slack/" + attachment.footer_icon : ""
             sourceSize: Qt.size(16, 16)
         }
         SlaqTextTooltips {
             width: implicitWidth
             font.pointSize: Theme.fontSizeSmall
             chat: attachRoot.chatModel
-            text: attachment.footer
+            text: attachment?.footer ?? ""
             visible: text.length > 0
         }
         SlaqTextTooltips {
             width: implicitWidth
             font.pointSize: Theme.fontSizeSmall
             chat: attachRoot.chatModel
-            text: Qt.formatDateTime(attachment.ts, "dd MMM yyyy hh:mm")
-            visible: attachment.ts > 0
+            text: attachment ? Qt.formatDateTime(attachment.ts, "dd MMM yyyy hh:mm") : ""
+            visible: !!attachment && attachment.ts > 0
         }
     }
 }

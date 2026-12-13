@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Layouts
 import ".."
 
 Column {
@@ -21,6 +22,7 @@ Column {
                 switch (modelData.kind) {
                 case "mrkdwn": return formatted
                 case "divider": return divider
+                case "context": return contextRow
                 case "actions": return action
                 case "image": return picture
                 default: return plain
@@ -30,9 +32,11 @@ Column {
                 id: plain
                 Label {
                     text: part.modelData.text
-                    textFormat: Text.PlainText
+                    readonly property bool linkedHeader: part.modelData.kind === "linkedHeader"
+                    textFormat: linkedHeader ? Text.StyledText : Text.PlainText
                     wrapMode: Text.Wrap
-                    font.bold: part.modelData.kind === "header"
+                    font.bold: linkedHeader || part.modelData.kind === "header"
+                    onLinkActivated: function(link) { slackClient.openExternalUrl(link) }
                 }
             }
             Component {
@@ -42,6 +46,55 @@ Column {
             Component {
                 id: divider
                 Rectangle { implicitHeight: 1; color: Theme.divider(palette) }
+            }
+            Component {
+                id: contextRow
+                RowLayout {
+                    spacing: 5
+                    Repeater {
+                        model: part.modelData.items
+                        Loader {
+                            id: element
+                            required property var modelData
+                            readonly property bool isIcon: modelData.kind === "image"
+                            Layout.alignment: Qt.AlignVCenter
+                            Layout.fillWidth: !isIcon
+                            Layout.preferredWidth: isIcon ? 20 : implicitWidth
+                            Layout.preferredHeight: isIcon ? 20 : implicitHeight
+                            sourceComponent: isIcon ? icon : (modelData.kind === "mrkdwn" ? formattedText : plainText)
+
+                            Component {
+                                id: icon
+                                Image {
+                                    source: "image://emoji/slack/" + element.modelData.url
+                                    sourceSize: Qt.size(20, 20)
+                                    fillMode: Image.PreserveAspectFit
+                                    asynchronous: true
+                                    Accessible.name: element.modelData.text
+                                    ToolTip.text: element.modelData.text
+                                    ToolTip.visible: iconHover.hovered && ToolTip.text.length > 0
+                                    HoverHandler { id: iconHover }
+                                }
+                            }
+                            Component {
+                                id: formattedText
+                                SlaqTextTooltips {
+                                    text: element.modelData.text
+                                    chat: content.chatModel
+                                    itemFocusOnUnselect: content.focusTarget
+                                }
+                            }
+                            Component {
+                                id: plainText
+                                Label {
+                                    text: element.modelData.text
+                                    textFormat: Text.PlainText
+                                    wrapMode: Text.Wrap
+                                }
+                            }
+                        }
+                    }
+                }
             }
             Component {
                 id: action

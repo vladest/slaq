@@ -334,6 +334,14 @@ Chat* SlackClientThreadSpawner::getChannel(const QString &teamId, const QString 
     return _slackClient->getChannel(channelId);
 }
 
+void SlackClientThreadSpawner::openChannelMention(const QString &teamId, const QString &channelId)
+{
+    if (Chat *channel = getChannel(teamId, channelId))
+        emit channelOpenRequested(teamId, channel);
+    else
+        joinChannel(teamId, channelId);
+}
+
 void SlackClientThreadSpawner::dumpChannel(const QString &teamId, const QString &channelId)
 {
     SlackTeamClient* _slackClient = slackClient(teamId);

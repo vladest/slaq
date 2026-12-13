@@ -6,15 +6,13 @@ import com.iskrembilen 1.0
 import ".."
 import "../components"
 
-Drawer {
-    dim: false
+PanelDrawer {
     id: chatSelect
 
     property alias searchInput: searchInput
     y: Theme.paddingMedium
     bottomMargin: Theme.paddingMedium
 
-    closePolicy: Popup.CloseOnEscape | Popup.CloseOnReleaseOutside
     edge: Qt.RightEdge
     width: 0.3 * window.width
     height: window.height - Theme.paddingMedium
@@ -34,7 +32,7 @@ Drawer {
 
     ColumnLayout {
         anchors.fill: parent
-        TextField {
+        SearchInput {
             id: searchInput
             Layout.fillWidth: true
             Layout.margins: 5

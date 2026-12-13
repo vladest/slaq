@@ -2,9 +2,9 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Window
 import ".."
+import "../components"
 
-Drawer {
-    dim: false
+PanelDrawer {
     id: connectionPanel
     width: parent.width
     height: content.height + Theme.paddingLarge

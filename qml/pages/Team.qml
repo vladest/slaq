@@ -72,6 +72,10 @@ Page {
             //TODO: inform main to open login dialog
             //pageStack.push(Qt.resolvedUrl("pages/LoginPage.qml"))
         }
+        function onChannelOpenRequested(teamId, channel) {
+            if (teamId === teamRoot.workspaceId)
+                pageStack.loadChannel(channel)
+        }
         function onChannelJoined(teamId, channelId) {
             if (teamRoot.workspaceId == teamId) {
                 var _chat = slackClient.getChannel(teamRoot.workspaceId, channelId);

@@ -1121,7 +1121,11 @@ void Attachment::setData(const QJsonObject &data)
     pretext = data.value(QStringLiteral("pretext")).toString();
     text = data.value(QStringLiteral("text")).toString();
     fallback = data.value(QStringLiteral("fallback")).toString();
-    appMessage = AppMessageParts::parse(data);
+    from_url = QUrl(data.value(QStringLiteral("from_url")).toString());
+    original_url = QUrl(data.value(QStringLiteral("original_url")).toString());
+    if (titleLink.isEmpty())
+        titleLink = SlackSecurity::isSafeExternalUrl(from_url) ? from_url : original_url;
+    appMessage = AppMessageParts::parse(data, titleLink);
     if (!appMessage.replacesFallback && title.isEmpty() && text.isEmpty() && data.value("fields").toArray().isEmpty())
         text = fallback;
 
@@ -1135,8 +1139,6 @@ void Attachment::setData(const QJsonObject &data)
     m_isAnimated = data.value(QStringLiteral("is_animated")).toBool(false);
     service_name = data.value(QStringLiteral("service_name")).toString();
     service_url = QUrl(data.value(QStringLiteral("service_url")).toString());
-    from_url = QUrl(data.value(QStringLiteral("from_url")).toString());
-    original_url = QUrl(data.value(QStringLiteral("original_url")).toString());
     video_html = data.value(QStringLiteral("video_html")).toString();
     video_html_size = QSize(data.value("video_html_width").toInt(), data.value("video_html_height").toInt());
 
@@ -1150,7 +1152,7 @@ void Attachment::setData(const QJsonObject &data)
     if (!author_link.isEmpty() && SlackSecurity::isSafeExternalUrl(author_link)) {
         author_name = QStringLiteral("<%1|%2>").arg(author_link.toString(), author_name);
     }
-    if (!titleLink.isEmpty() && SlackSecurity::isSafeExternalUrl(titleLink)) {
+    if (!title.isEmpty() && SlackSecurity::isSafeExternalUrl(titleLink)) {
         title = QStringLiteral("<%1|%2>").arg(titleLink.toString(), title);
     }
 

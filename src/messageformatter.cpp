@@ -20,7 +20,8 @@ Q_STATIC_LOGGING_CATEGORY(lcMessageFormatter, "slaq.MessageFormatter")
 QRegularExpression MessageFormatter::
 m_emojiPattern(QRegularExpression(QStringLiteral(":([\\w\\+\\-]+):?:([skin-tone\\w\\+\\-]+)?:?[\\?\\.!]?")));
 QRegularExpression MessageFormatter::
-m_labelPattern(QStringLiteral(R"(<(.*?)>|(?<![\w/])@subteam\^(S[A-Z0-9]+)\b)"));
+m_labelPattern(QStringLiteral(
+    R"((?:```[\s\S]*?```|`[^`\n]*`|(?:https?://|www\.)[^\s<>]+)(*SKIP)(*F)|<(.*?)>|(?<![\w/])@subteam\^(S[A-Z0-9]+)\b|(?<![\w/#])#([CG][A-Z0-9]{8,})(?![\w-]))"));
 QRegularExpression MessageFormatter::
 m_plainPattern(QRegularExpression(QStringLiteral("<([^>][a-z0-9]+:.*)>")));
 QRegularExpression MessageFormatter::
@@ -90,9 +91,10 @@ void MessageFormatter::doReplaceChannelInfo(Chat *chat, QString &message)
     message.replace(channelIdPattern, displayName);
 }
 
-void MessageFormatter::replaceLinks(ChatsModel *chatModel, QString &message, QList<SlackUser *> *mentions)
+void MessageFormatter::replaceLinks(ChatsModel *chatModel, QString &message, QList<SlackUser *> *mentions,
+                                    bool *missingChannel)
 {
-    if (!message.contains(QLatin1Char('<')) && !message.contains(QStringLiteral("@subteam^"))) {
+    if (!message.contains(QLatin1Char('<')) && !message.contains(QLatin1Char('#')) && !message.contains(QStringLiteral("@subteam^"))) {
         return;
     }
 
@@ -119,6 +121,7 @@ void MessageFormatter::replaceLinks(ChatsModel *chatModel, QString &message, QLi
         lastPos = match.capturedEnd();
 
         const QStringView capture = match.capturedView(1);
+        const bool bareChannel = match.hasCaptured(3);
         const QList<QStringView> hrefs = capture.split(u'|');
         QString link;
         QString displayName;
@@ -144,11 +147,20 @@ void MessageFormatter::replaceLinks(ChatsModel *chatModel, QString &message, QLi
         }
 
         bool validLink = false;
-        if (capture.startsWith(u"#C") || capture.startsWith(u"#G")) {
-            link = QStringLiteral("slaq://channel/%1").arg(hrefs.at(0).mid(1));
-            if (hrefs.size() > 1) {
-                displayName = QLatin1Char('#') + hrefs.at(1).toString();
+        if (bareChannel || capture.startsWith(u"#C") || capture.startsWith(u"#G")) {
+            const QString id = bareChannel ? match.captured(3) : hrefs.first().mid(1).toString();
+            const Chat *channel = chatModel ? chatModel->chat(id) : nullptr;
+            if (!channel && missingChannel)
+                *missingChannel = true;
+            if (bareChannel && !channel) {
+                output.append(match.capturedView(0));
+                continue;
             }
+            QString name = channel ? channel->name : QString();
+            if (name.isEmpty())
+                name = hrefs.size() > 1 ? hrefs.at(1).toString() : id;
+            displayName = name.startsWith(u'#') ? name : QLatin1Char('#') + name;
+            link = QStringLiteral("slaq://channel/%1").arg(id);
             validLink = true;
         } else if (capture.startsWith(u"@U") || capture.startsWith(u"@W")) {
             if (chatModel != nullptr && chatModel->users() != nullptr) {

@@ -38,6 +38,7 @@ public:
     Q_INVOKABLE QStringList recentReactions(const QString &teamId, const QString &channelId) const;
     Q_INVOKABLE QVariantList activeHuddles(const QString &teamId);
     Q_INVOKABLE Chat *getChannel(const QString& teamId, const QString& channelId);
+    Q_INVOKABLE void openChannelMention(const QString &teamId, const QString &channelId);
     Q_INVOKABLE void dumpChannel(const QString& teamId, const QString& channelId);
     Q_INVOKABLE QString resourceForFileType(const QString& fileType, const QString& fileName);
     Q_INVOKABLE SlackOAuthManager *oauthManager() const { return m_oauthManager; }
@@ -75,6 +76,7 @@ signals:
     void messageUpdated(const QString& teamId, QVariantMap message);
     void channelCountersUpdated(const QString& teamId, const QString& channelId, int unreadMessages, int unreadPersonalMessages);
     void badgeCountsUpdated(const QString& teamId, int unreadActivity, int unreadMentions);
+    void channelOpenRequested(const QString &teamId, Chat *channel);
     void channelJoined(const QString& teamId, const QString& channelId);
     void channelLeft(const QString& teamId, const QString& channelId);
 

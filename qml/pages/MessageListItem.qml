@@ -244,12 +244,12 @@ MouseArea {
 
             Repeater {
                 id: attachmentRepeater
-                model: Attachments
+                model: itemDelegate.messagesModel.Attachments
 
                 delegate: Attachment {
+                    required property var modelData
                     width: column.width
-                    //Layout.maximumWidth: column.width
-                    attachment: Attachments[index]
+                    attachment: modelData ?? null
                     chatModel: itemDelegate.messageChatModel
                     onOpenInSlack: itemDelegate.openAppMessage()
                 }
@@ -460,9 +460,9 @@ MouseArea {
     function handleLink(link) {
         if (link.indexOf("slaq://") === 0) {
             console.log("local link", link)
-            if (link.indexOf("slaq://channel") === 0) {
+            if (link.indexOf("slaq://channel/") === 0) {
                 var id = link.replace("slaq://channel/", "")
-                slackClient.joinChannel(itemDelegate.messageWorkspaceId, id)
+                slackClient.openChannelMention(itemDelegate.messageWorkspaceId, id)
             }
         } else {
             slackClient.openExternalUrl(link)
