@@ -90,7 +90,9 @@ Column {
                         RowLayout {
                             id: entry
                             required property var modelData
-                            width: Math.min(implicitWidth, metadata.width)
+                            // A lone caption wraps to the message pane; adjacent fields stay compact.
+                            width: part.modelData.items.length === 1 ? metadata.width
+                                                                     : Math.min(implicitWidth, metadata.width)
                             spacing: 5
 
                             Image {
