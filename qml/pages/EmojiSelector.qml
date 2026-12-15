@@ -7,6 +7,7 @@ import ".."
 import "../components"
 
 Popup {
+    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside | Popup.CloseMultiple
     id: emojiPopup
     width: Theme.headerSize * 11
     height: 460

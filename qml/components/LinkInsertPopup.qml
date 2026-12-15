@@ -14,7 +14,7 @@ Popup {
     padding: 12
     modal: false
     focus: true
-    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside | Popup.CloseMultiple
 
     onAboutToShow: {
         errorLabel.visible = false

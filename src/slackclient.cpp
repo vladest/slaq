@@ -2205,7 +2205,7 @@ void SlackTeamClient::postMessage(const QString& channelId, QString content, con
         data.insert(QStringLiteral("attachments"),
                     QString::fromUtf8(QJsonDocument(QJsonArray{att}).toJson(QJsonDocument::Compact)));
         data.insert(QStringLiteral("as_user"), QStringLiteral("true"));
-        data.insert(QStringLiteral("parse"), QStringLiteral("full"));
+        data.insert(QStringLiteral("link_names"), QStringLiteral("1"));
         reply = executePost(QStringLiteral("chat.postMessage"), data);
     } else {
         data.insert(QStringLiteral("text"), content);
@@ -2213,7 +2213,7 @@ void SlackTeamClient::postMessage(const QString& channelId, QString content, con
             data.insert(QStringLiteral("blocks"), blocksJson);
         }
         data.insert(QStringLiteral("as_user"), QStringLiteral("true"));
-        data.insert(QStringLiteral("parse"), QStringLiteral("full"));
+        data.insert(QStringLiteral("link_names"), QStringLiteral("1"));
         reply = executePost(QStringLiteral("chat.postMessage"), data);
     }
 
@@ -2233,7 +2233,7 @@ void SlackTeamClient::updateMessage(const QString &channelId, QString content, c
         data.insert(QStringLiteral("blocks"), blocksJson);
     }
     data.insert(QStringLiteral("as_user"), QStringLiteral("true"));
-    data.insert(QStringLiteral("parse"), QStringLiteral("full"));
+    data.insert(QStringLiteral("link_names"), QStringLiteral("1"));
     data.insert(QStringLiteral("ts"), slackTs);
 
     QNetworkReply *reply = executePost(QStringLiteral("chat.update"), data);

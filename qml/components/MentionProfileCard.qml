@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import com.iskrembilen 1.0
 
 Popup {
+    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside | Popup.CloseMultiple
     id: card
     property User user: null
     property Item owner: null

@@ -13,6 +13,7 @@ Column {
     visible: parts.length > 0
 
     component ActionChoices: ComboBox {
+        popup.closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent | Popup.CloseMultiple
         id: choices
         required property var options
         model: options

@@ -12,7 +12,7 @@ Popup {
     padding: 10
     modal: false
     focus: true
-    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside | Popup.CloseMultiple
 
     readonly property var textColors: [
         { name: qsTr("Default"), color: "" },

@@ -22,7 +22,7 @@ QRegularExpression MessageFormatter::
 m_emojiPattern(QRegularExpression(QStringLiteral(":([\\w\\+\\-]+):?:([skin-tone\\w\\+\\-]+)?:?[\\?\\.!]?")));
 QRegularExpression MessageFormatter::
 m_labelPattern(QStringLiteral(
-    R"(<(.*?)>|(?<![\w/])@subteam\^(S[A-Z0-9]+)\b|(?<![\w/#])#([CG][A-Z0-9]{8,})(?![\w-])|`<(?<codeUrl>https?://[^<>|\s`]+)\|(?<codeLabel>[^<>|`\n]+)>`|(?:```[\s\S]*?```|`[^`\n]*`|(?:https?://|www\.)[^\s<>]+)(*SKIP)(*F))"));
+    R"(<(.*?)>|(?<![\w/])@subteam\^(S[A-Z0-9]+)\b|(?<![\w/#])#([CG][A-Z0-9]{8,})(?![\w-])|`<(?<codeUrl>https?://[^<>|\s`]+)\|(?<codeLabel>[^<>|`\n]+)>`|&lt;(?<wrapped><)?(?<escapedUrl>(?:https?://|mailto:)(?:(?!&(?:lt|gt);)[^<>|\s])+)(?(wrapped)>)\s*\|\s*(?<escapedLabel>(?:(?!&(?:lt|gt);)[^<>\n])+?)&gt;|(?:```[\s\S]*?```|`[^`\n]*`|(?:https?://|www\.)[^\s<>]+)(*SKIP)(*F))"));
 QRegularExpression MessageFormatter::
 m_plainPattern(QRegularExpression(QStringLiteral("<([^>][a-z0-9]+:.*)>")));
 QRegularExpression MessageFormatter::
@@ -95,7 +95,8 @@ void MessageFormatter::doReplaceChannelInfo(Chat *chat, QString &message)
 void MessageFormatter::replaceLinks(ChatsModel *chatModel, QString &message, QList<SlackUser *> *mentions,
                                     bool *missingChannel)
 {
-    if (!message.contains(QLatin1Char('<')) && !message.contains(QLatin1Char('#')) && !message.contains(QStringLiteral("@subteam^"))) {
+    if (!message.contains(QLatin1Char('<')) && !message.contains(QStringLiteral("&lt;"))
+        && !message.contains(QLatin1Char('#')) && !message.contains(QStringLiteral("@subteam^"))) {
         return;
     }
 
@@ -128,6 +129,19 @@ void MessageFormatter::replaceLinks(ChatsModel *chatModel, QString &message, QLi
             if (SlackSecurity::isSafeExternalUrl(QUrl(url))) {
                 output.append(QStringLiteral("<a href=\"%1\">`%2`</a>")
                               .arg(url.toHtmlEscaped(), match.captured("codeLabel").toHtmlEscaped()));
+            } else {
+                appendEscapedSegment(match.capturedView(0));
+            }
+            continue;
+        }
+
+        // Older messages can contain escaped Slack delimiters around a URL that
+        // was itself auto-linked. Interpret only a complete external labeled link.
+        if (match.hasCaptured("escapedUrl")) {
+            const QString url = match.captured("escapedUrl").replace(QStringLiteral("&amp;"), QStringLiteral("&"));
+            const QString label = match.captured("escapedLabel").trimmed().replace(QStringLiteral("&amp;"), QStringLiteral("&"));
+            if (SlackSecurity::isSafeExternalUrl(QUrl(url)) && !label.isEmpty()) {
+                output.append(QStringLiteral("<a href=\"%1\">%2</a>").arg(url.toHtmlEscaped(), label.toHtmlEscaped()));
             } else {
                 appendEscapedSegment(match.capturedView(0));
             }
@@ -211,6 +225,8 @@ void MessageFormatter::replaceLinks(ChatsModel *chatModel, QString &message, QLi
             }
             validLink = true;
         } else {
+            link = link.trimmed().replace(QStringLiteral("&amp;"), QStringLiteral("&"));
+            displayName = displayName.trimmed().replace(QStringLiteral("&amp;"), QStringLiteral("&"));
             const QUrl parsed(link);
             if (SlackSecurity::isSafeExternalUrl(parsed)) {
                 validLink = true;

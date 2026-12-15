@@ -1209,9 +1209,15 @@ QString RichTextComposer::toSlackBlocksJson() const
         return QString();
     }
 
-    // If message contains plain-text @mentions or #channels, let Slack's mrkdwn parser resolve them via `text`
+    // Slack resolves manually typed mentions, channels and labeled links in mrkdwn.
+    // A rich_text text element would display these tokens literally.
     static const QRegularExpression rawMentionRe(QStringLiteral("(^|\\s)[@#][A-Za-z0-9._-]+"));
-    const bool hasRawMentions = rawMentionRe.match(plain).hasMatch();
+    static const QRegularExpression labeledLinkRe(
+        QStringLiteral(R"(<(?:https?://|mailto:)[^<>|\s]+\|[^<>\n]+>)"),
+        QRegularExpression::CaseInsensitiveOption);
+    if (rawMentionRe.match(plain).hasMatch() || labeledLinkRe.match(plain).hasMatch()) {
+        return QString();
+    }
 
     bool hasRichStructure = false;
     QJsonArray richElements;
@@ -1409,7 +1415,7 @@ QString RichTextComposer::toSlackBlocksJson() const
     flushQuote();
     flushSection();
 
-    if (!hasRichStructure || hasRawMentions || richElements.isEmpty()) {
+    if (!hasRichStructure || richElements.isEmpty()) {
         return QString();
     }
 

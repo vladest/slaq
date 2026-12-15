@@ -150,7 +150,7 @@ ColumnLayout {
         x: Math.max(0, Math.min(messageInputColumn.width - width, messageInputColumn.cursorX))
         y: -height
         focus: false
-        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside | Popup.CloseMultiple
 
         background: Rectangle {
             width: parent.width
@@ -1107,6 +1107,7 @@ ColumnLayout {
 
                     Menu {
                         id: attachMenu
+                        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside | Popup.CloseMultiple
                         y: -implicitHeight - 4
                         MenuItem {
                             text: qsTr("Attach image...")
@@ -1330,6 +1331,7 @@ ColumnLayout {
 
                     Menu {
                         id: quickCommandsMenu
+                        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside | Popup.CloseMultiple
                         y: -implicitHeight - 4
                         MenuItem {
                             text: qsTr("/me action message")
@@ -1483,6 +1485,7 @@ ColumnLayout {
 
                             Menu {
                                 id: sendOptionsMenu
+                                closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside | Popup.CloseMultiple
                                 y: -implicitHeight - 4
                                 MenuItem {
                                     text: qsTr("Enter sends message")

@@ -17,7 +17,7 @@ Popup {
     modal: false
     dim: false
     focus: false
-    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside | Popup.CloseMultiple
 
     function showFor(target, position, touch) {
         row = target
