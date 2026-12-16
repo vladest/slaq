@@ -176,11 +176,7 @@ QVariant ChatsModel::data(const QModelIndex &index, int role) const
     case HasUnreads:
         return chat->hasUnreads || chat->unreadCountDisplay > 0 || chat->unreadCount > 0 || chat->unreadCountPersonal > 0;
     case Presence:
-        if (!chat->membersModel->users().isEmpty()) {
-            return chat->membersModel->users().first()->presence();
-        } else {
-            return SlackUser::Unknown;
-        }
+        return chat->directUser ? chat->directUser->presence() : SlackUser::Unknown;
     case PresenceIcon: {
         if (chat->type == ChatsModel::Channel
                 || chat->type == ChatsModel::Group
@@ -188,10 +184,10 @@ QVariant ChatsModel::data(const QModelIndex &index, int role) const
             return "qrc:/icons/group-icon.png";
         }
         if (chat->type == ChatsModel::Conversation) {
-            if (chat->membersModel->users().isEmpty()) {
+            if (!chat->directUser) {
                 return "qrc:/icons/offline-icon.png";
             }
-            SlackUser::Presence presence = chat->membersModel->users().first()->presence();
+            SlackUser::Presence presence = chat->directUser->presence();
             if (presence == SlackUser::Away) {
                 return "qrc:/icons/away-icon.png";
             }
@@ -558,21 +554,29 @@ void ChatsModel::touchChat(const QString &channelId, quint64 ts)
 }
 
 void ChatsModel::setPresence(const QStringList &users, const QString &presence,
-                             const QDateTime &snoozeEnds, bool force)
+                             const QDateTime &snoozeEnds)
 {
-    const QSet<QString> userSet(users.begin(), users.end());
-    SlackUser::Presence _presence = (presence == "away" ? SlackUser::Away : (presence == "dnd_on" ? SlackUser::Dnd : SlackUser::Active));
-    for (Chat* chat : m_chats) {
-        if (chat->type == ChatsModel::Conversation && chat->membersModel != nullptr
-                && !chat->membersModel->users().isEmpty()) {
-            QPointer<SlackUser> _user = chat->membersModel->users().first();
-            if (!_user.isNull() && (userSet.contains(_user->userId()) || userSet.contains(_user->botId()))) {
-                if (snoozeEnds.isValid()) {
-                    _user->setSnoozeEnds(snoozeEnds);
-                }
-                _user->setPresence(_presence, force);
-                chatChanged(chat, false);
-            }
+    if (presence != "active" && presence != "away" && presence != "dnd_on" && presence != "dnd_off")
+        return;
+    QSet<QString> changed;
+    for (const QString &id : users) {
+        if (id.isEmpty())
+            continue;
+        auto user = m_networkUsers->user(id);
+        if (!user)
+            continue;
+        const auto previous = user->presence();
+        if (presence == "active" || presence == "away")
+            user->setPresence(presence == "active" ? SlackUser::Active : SlackUser::Away);
+        else
+            user->setDnd(presence == "dnd_on", snoozeEnds);
+        if (previous != user->presence())
+            changed.insert(user->userId());
+    }
+    for (const Chat *chat : m_chats) {
+        if (chat->type == Conversation && changed.contains(chat->user)) {
+            const QModelIndex row = index(m_rowById.value(chat->id));
+            emit dataChanged(row, row, {Presence, PresenceIcon});
         }
     }
 }

@@ -182,7 +182,7 @@ public slots:
     void onConversationsDataChanged(const QList<Chat *> &chats, bool last);
     void onConversationMembersChanged(const QString &channelId, const QStringList& members, bool last);
     void onUsersPresenceChanged(const QStringList &users, const QString &presence,
-                                const QDateTime& snoozeEnds = QDateTime(), bool force = false);
+                                const QDateTime& snoozeEnds = QDateTime());
     void onMessagesReceived(const QString &channelId, const QList<Message *> &messages, bool hasMore, const QString &threadTs);
 
     void sendUserTyping(const QString& teamId, const QString& channelId, const QString& threadTs);

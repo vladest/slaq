@@ -72,6 +72,7 @@ SlackTeamClient::SlackTeamClient(QObject *spawner, const QString &teamId, const 
         config->saveTeamInfo(m_teamInfo);
     }
     setState(ClientStates::DISCONNECTED);
+    m_presenceRequestTimer.setParent(this);
     m_presenceRequestTimer.setSingleShot(true);
     connect(&m_presenceRequestTimer, &QTimer::timeout, this, &SlackTeamClient::doPresenceRequest);
     qCDebug(lcSlackTeamClient) << "client ctor finished" << m_teamInfo.teamId() << m_teamInfo.name();
@@ -286,7 +287,7 @@ void SlackTeamClient::handleStreamMessage(const QJsonObject& message)
     } else if (type == QStringLiteral("presence_change")) {
         parsePresenceChange(message);
     } else if (type == QStringLiteral("manual_presence_change")) {
-        parsePresenceChange(message, true);
+        parsePresenceChange(message);
     } else if (type == QStringLiteral("desktop_notification")) {
         parseNotification(message);
     } else if (type == QStringLiteral("reaction_added") || type == QStringLiteral("reaction_removed")) {
@@ -333,6 +334,7 @@ void SlackTeamClient::handleStreamMessage(const QJsonObject& message)
                                         _members, true);
     } else if (type == QStringLiteral("pong")) {
     } else if (type == QStringLiteral("hello")) {
+        m_presenceRequestTimer.start(1000);
     } else if (type == QStringLiteral("emoji_changed")) {
         const QString& subtype = message.value(QStringLiteral("subtype")).toString();
         if (subtype == "add") {
@@ -756,27 +758,23 @@ void SlackTeamClient::parseReactionUpdate(const QJsonObject &message)
 }
 
 void SlackTeamClient::parseUserDndChange(const QJsonObject& message) {
-    QStringList _userIds;
+    const QString user = message.value("user").toString(m_teamInfo.selfId());
+    const QJsonObject status = message.value("dnd_status").toObject();
+    if (!status.contains("dnd_enabled") && !status.contains("snooze_enabled"))
+        return;
 
-    //qCDebug(lcSlackTeamClient).noquote() << "dnd message" << QJsonDocument(message).toJson();
-    _userIds << message.value(QStringLiteral("user")).toString();
-
-    const QJsonObject& dndStatus = message.value(QStringLiteral("dnd_status")).toObject();
-    bool _dnd = dndStatus.value(QStringLiteral("dnd_enabled")).toBool(false);
-    const QJsonValue& snoozeEnabled = dndStatus.value(QStringLiteral("snooze_enabled"));
-    QString presence = _dnd ? QStringLiteral("dnd_on") : QStringLiteral("dnd_off");
-    QDateTime snoozeEnd;
-    if (!snoozeEnabled.isUndefined()) {
-        _dnd = snoozeEnabled.toBool();
-        int snoole_endtime = dndStatus.value("snooze_endtime").toInt(0);
-        snoozeEnd = QDateTime::fromSecsSinceEpoch(snoole_endtime);
-        presence = _dnd ? QStringLiteral("dnd_on") : QStringLiteral("dnd_off");
-    }
-    //qDebug() << "presence" << _userIds << _dnd << presence << snoozeEnabled << snoozeEnd;
-    emit usersPresenceChanged(_userIds, presence, snoozeEnd);
+    const qint64 now = QDateTime::currentSecsSinceEpoch();
+    const qint64 start = status.value("next_dnd_start_ts").toInteger();
+    const qint64 end = status.value("next_dnd_end_ts").toInteger();
+    const bool scheduled = status.value("dnd_enabled").toBool()
+                           && start <= now && (end == 0 || now < end);
+    const bool snoozing = status.value("snooze_enabled").toBool();
+    const qint64 until = qMax(scheduled ? end : 0, snoozing ? status.value("snooze_endtime").toInteger() : 0);
+    emit usersPresenceChanged({user}, scheduled || snoozing ? QStringLiteral("dnd_on") : QStringLiteral("dnd_off"),
+                              until > now ? QDateTime::fromSecsSinceEpoch(until) : QDateTime());
 }
 
-void SlackTeamClient::parsePresenceChange(const QJsonObject& message, bool force)
+void SlackTeamClient::parsePresenceChange(const QJsonObject& message)
 {
     DEBUG_BLOCK(lcSlackTeamClient);
 
@@ -801,7 +799,7 @@ void SlackTeamClient::parsePresenceChange(const QJsonObject& message, bool force
 
     const QString& presence = message.value(QStringLiteral("presence")).toString();
     //qWarning() << "presence" << presence << force;
-    emit usersPresenceChanged(_userIds, presence, QDateTime(), force);
+    emit usersPresenceChanged(_userIds, presence);
 }
 
 void SlackTeamClient::parseNotification(const QJsonObject& message)
@@ -1673,21 +1671,19 @@ void SlackTeamClient::requestTeamEmojis()
 
 void SlackTeamClient::requestPresence(const QString &userId)
 {
-    //qDebug() << "presence request to" << userId;
-    QMetaObject::invokeMethod(this, [this, userId] {
-        QMutexLocker lock(&m_presenceRequestMutex);
-        m_presenceRequestIds.append(userId);
-        m_presenceRequestTimer.start(1000);
-    }, Qt::QueuedConnection);
+    requestPresence(QStringList{userId});
 }
 
 void SlackTeamClient::requestPresence(const QStringList &userIds)
 {
-    //qDebug() << "presence request to" << userIds;
     QMetaObject::invokeMethod(this, [this, userIds] {
-        QMutexLocker lock(&m_presenceRequestMutex);
-        m_presenceRequestIds.append(userIds);
-        m_presenceRequestTimer.start(1000);
+        const auto previousSize = m_presenceRequestIds.size();
+        for (const QString &id : userIds) {
+            if (!id.isEmpty())
+                m_presenceRequestIds.insert(id);
+        }
+        if (m_presenceRequestIds.size() != previousSize && !m_presenceRequestTimer.isActive())
+            m_presenceRequestTimer.start(1000);
     }, Qt::QueuedConnection);
 }
 
@@ -2562,14 +2558,11 @@ void SlackTeamClient::handleClientCountsReply()
 
 void SlackTeamClient::doPresenceRequest()
 {
-    //qDebug() << "sending presence request to" << m_presenceRequestIds;
-    QMutexLocker lock(&m_presenceRequestMutex);
-    if (!m_presenceRequestIds.isEmpty()) {
+    if (stream && stream->isConnected() && !m_presenceRequestIds.isEmpty()) {
         QJsonObject presenceRequest;
         presenceRequest.insert(QStringLiteral("type"), QJsonValue(QStringLiteral("presence_sub")));
-        presenceRequest.insert(QStringLiteral("ids"), QJsonValue(QJsonArray::fromStringList(m_presenceRequestIds)));
+        presenceRequest.insert(QStringLiteral("ids"), QJsonValue(QJsonArray::fromStringList(m_presenceRequestIds.values())));
         stream->sendMessage(presenceRequest);
-        m_presenceRequestIds.clear();
     }
 }
 
@@ -2612,30 +2605,13 @@ void SlackTeamClient::handleConversationInfoReply()
 void SlackTeamClient::handleDnDInfoReply()
 {
     QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender());
-    const QJsonObject& data = getResult(reply);
+    QJsonObject data = getResult(reply);
     //qDebug().noquote() << __PRETTY_FUNCTION__ << "result" << data;
     const QString& userId = reply->request().attribute(QNetworkRequest::User).toString();
     //qDebug() << __PRETTY_FUNCTION__ << "channel id" << channelId;
     reply->deleteLater();
-    if (m_teamInfo.selfUser() != nullptr && userId == m_teamInfo.selfUser()->userId()) {
-        const QJsonValue& snoozeEnabled = data.value(QStringLiteral("snooze_enabled"));
-        if (!snoozeEnabled.isUndefined()) {
-            bool _dnd = snoozeEnabled.toBool();
-            if (_dnd) {
-                int snoole_endtime = data.value("snooze_endtime").toInt(0);
-                QDateTime snoozeEnd = QDateTime::fromSecsSinceEpoch(snoole_endtime);
-                QPointer<SlackTeamClient> self(this);
-                //in GUI thread
-                QMetaObject::invokeMethod(qApp, [self, snoozeEnd] {
-                    if (!self || self->m_teamInfo.selfUser() == nullptr) {
-                        return;
-                    }
-                    self->m_teamInfo.selfUser()->setPresence(SlackUser::Dnd, true);
-                    self->m_teamInfo.selfUser()->setSnoozeEnds(snoozeEnd);
-                });
-            }
-        }
-    }
+    if (!isError(data) && userId == m_teamInfo.selfId())
+        parseUserDndChange({{"user", userId}, {"dnd_status", data}});
 }
 
 void SlackTeamClient::handleUsersInfoReply()
@@ -2660,7 +2636,7 @@ void SlackTeamClient::handleUsersInfoReply()
                     self->requestPresence(userId);
                 }
                 QMetaObject::invokeMethod(self.data(), [self, userId] {
-                    if (self && self->m_teamInfo.selfUser() != nullptr && self->m_teamInfo.selfUser()->userId() == userId) {
+                    if (self && self->m_teamInfo.selfId() == userId) {
                         self->requestDnDInfo(self->m_teamInfo.selfId());
                     }
                 }, Qt::QueuedConnection);
@@ -2672,6 +2648,8 @@ void SlackTeamClient::handleUsersInfoReply()
 void SlackTeamClient::createChannelIfNeeded(const QJsonObject &channel)
 {
     const QString& channelId = channel.value("id").toString();
+    if (channel.value("is_im").toBool())
+        requestPresence(channel.value("user").toString());
 
     ChatsModel* _chatsModel = m_teamInfo.chats();
     if (_chatsModel == nullptr) {

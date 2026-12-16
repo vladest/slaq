@@ -50,8 +50,9 @@ public:
     void setData(const QJsonObject &data);
     void copyData(const SlackUser& copy);
 
-    void setPresence(const Presence presence, bool force = false);
-    Presence presence();
+    void setPresence(Presence presence);
+    Presence presence() const;
+    void setDnd(bool enabled, const QDateTime &until = {});
 
     const QString &userId() { return m_userId; }
     QVariantMap profileDetails() const { return m_profileDetails; }
@@ -118,6 +119,7 @@ private:
     QString m_email;
     QColor m_color;
     Presence m_presence = Unknown;
+    bool m_dnd = false;
     bool m_selected { false };
     QDateTime m_snoozeEnds;
 };

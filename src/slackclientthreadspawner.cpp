@@ -1307,7 +1307,7 @@ void SlackClientThreadSpawner::onConversationMembersChanged(const QString& chann
 }
 
 void SlackClientThreadSpawner::onUsersPresenceChanged(const QStringList &users, const QString& presence,
-                                                      const QDateTime &snoozeEnds, bool force)
+                                                      const QDateTime &snoozeEnds)
 {
     DEBUG_BLOCK(lcSlackClientThreadSpawner);
 
@@ -1316,7 +1316,7 @@ void SlackClientThreadSpawner::onUsersPresenceChanged(const QStringList &users, 
     if (_chatsModel == nullptr) {
         return;
     }
-    _chatsModel->setPresence(users, presence, snoozeEnds, force);
+    _chatsModel->setPresence(users, presence, snoozeEnds);
 }
 
 void SlackClientThreadSpawner::run()

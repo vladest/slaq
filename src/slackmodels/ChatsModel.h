@@ -80,7 +80,7 @@ public:
     void sortChats();
     void touchChat(const QString &channelId, quint64 ts);
     //only for IM aka Conversations chats
-    void setPresence(const QStringList &users, const QString& presence, const QDateTime& snoozeEnds = QDateTime(), bool force = false);
+    void setPresence(const QStringList &users, const QString& presence, const QDateTime& snoozeEnds = QDateTime());
     void increaseUnreadsInNull(const QString &channelId, bool personal);
     int unreadsInNull(ChatsModel::ChatType type, bool personal);
     int unreadsInNullChannel(const QString &channelId, bool personal);

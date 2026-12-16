@@ -111,7 +111,7 @@ signals:
     void stateChanged(const QString& teamId);
 
     void userTyping(const QString& teamId, const QString& channelId, const QString& userName, const QString& threadTs);
-    void usersPresenceChanged(const QStringList& users, const QString& presence, const QDateTime& snoozeEnds = QDateTime(), bool force = false);
+    void usersPresenceChanged(const QStringList& users, const QString& presence, const QDateTime& snoozeEnds = QDateTime());
 
     void usersDataChanged(const QList<QPointer<SlackUser>>& users, bool last);
     void conversationsDataChanged(const QList<Chat*>& chats, bool last);
@@ -261,7 +261,7 @@ private:
     void parseBadgeCountsUpdate(const QJsonObject& message);
     void parseActivityUpdate(const QJsonObject& message);
     void parseThreadStateUpdate(const QJsonObject& message);
-    void parsePresenceChange(const QJsonObject& message, bool force = false);
+    void parsePresenceChange(const QJsonObject& message);
     void parseNotification(const QJsonObject& message);
 
 
@@ -285,8 +285,7 @@ private:
 
     static const QMap<QString, QString> kSlackErrors;
     QTimer m_presenceRequestTimer;
-    QStringList m_presenceRequestIds;
-    QMutex m_presenceRequestMutex;
+    QSet<QString> m_presenceRequestIds;
     QSet<QString> m_fetchedChannelDetails;
     QSet<QString> m_loadingMessages;
     bool m_browseableChannelsLoaded { false };

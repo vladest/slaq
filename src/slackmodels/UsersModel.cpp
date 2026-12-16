@@ -64,11 +64,10 @@ SlackUser::SlackUser(const SlackUser &copy, QObject *parent) : QObject(parent) {
     copyData(copy);
 }
 
-SlackUser::SlackUser(const QString &id, const QString &name, QObject *parent)
+SlackUser::SlackUser(const QString &id, const QString &name, QObject *parent) : QObject(parent)
 {
     m_userId = id;
     m_username = name;
-    m_presence = Active;
 }
 
 
@@ -118,8 +117,10 @@ void SlackUser::setData(const QJsonObject &data)
             break;
     }
     setAvatarUrl(QUrl(avatar));
-    setStatusEmoji(profile.value(QStringLiteral("status_emoji")).toString());
-    setStatus(profile.value(QStringLiteral("status_text")).toString());
+    if (profile.contains(QStringLiteral("status_emoji")))
+        setStatusEmoji(profile.value(QStringLiteral("status_emoji")).toString(QStringLiteral("")));
+    if (profile.contains(QStringLiteral("status_text")))
+        setStatus(profile.value(QStringLiteral("status_text")).toString(QStringLiteral("")));
     setFirstName(profile.value(QStringLiteral("first_name")).toString());
     setLastName(profile.value(QStringLiteral("last_name")).toString());
     setEmail(profile.value(QStringLiteral("email")).toString());
@@ -166,10 +167,10 @@ void SlackUser::copyData(const SlackUser &copy)
         setAvatarUrl(copy.m_avatarUrl);
     }
     m_isBot = copy.m_isBot;
-    if (!copy.m_statusEmoji.isEmpty()) {
+    if (!copy.m_statusEmoji.isNull()) {
         setStatusEmoji(copy.m_statusEmoji);
     }
-    if (!copy.m_status.isEmpty()) {
+    if (!copy.m_status.isNull()) {
         setStatus(copy.m_status);
     }
     if (!copy.m_email.isEmpty()) {
@@ -178,28 +179,35 @@ void SlackUser::copyData(const SlackUser &copy)
     if (copy.m_color != m_color) {
         setColor(copy.m_color);
     }
-    if (copy.m_presence != m_presence) {
+    if (copy.m_presence != Unknown && copy.m_presence != m_presence) {
         setPresence(copy.m_presence);
     }
 }
 
-void SlackUser::setPresence(const SlackUser::Presence presence, bool force)
+void SlackUser::setPresence(Presence value)
 {
-    //qDebug() << "presence for" << m_userId << m_fullName << presence;
-    if (!force && m_presence == Dnd && m_snoozeEnds.isValid() && m_snoozeEnds > QDateTime::currentDateTime()) {
-        qCWarning(lcSlackUser) << "User currently in DnD mode" << m_userId << m_username << force;
+    if (value == Dnd) {
+        setDnd(true);
         return;
     }
-    m_presence = presence;
-    if (m_presence != Dnd && m_snoozeEnds.isValid()) {
-        setSnoozeEnds(QDateTime());
-    }
-    emit presenceChanged();
+    const Presence previous = presence();
+    m_presence = value;
+    if (presence() != previous)
+        emit presenceChanged();
 }
 
-SlackUser::Presence SlackUser::presence()
+SlackUser::Presence SlackUser::presence() const
 {
-    return m_presence;
+    return m_dnd ? Dnd : m_presence;
+}
+
+void SlackUser::setDnd(bool enabled, const QDateTime &until)
+{
+    const Presence previous = presence();
+    m_dnd = enabled;
+    setSnoozeEnds(enabled ? until : QDateTime());
+    if (presence() != previous)
+        emit presenceChanged();
 }
 
 QString SlackUser::username() const
@@ -351,13 +359,16 @@ QString SlackUser::fullName()
 
 void SlackUser::setSnoozeEnds(const QDateTime &snoozeEnds)
 {
+    if (m_snoozeEnds == snoozeEnds)
+        return;
     m_snoozeEnds = snoozeEnds;
     qint64 _msecs = QDateTime::currentDateTime().msecsTo(snoozeEnds);
     if (_msecs > 0) {
-        QTimer::singleShot(_msecs, this, [this] {
+        QTimer::singleShot(_msecs, this, [this, snoozeEnds] {
+            if (m_snoozeEnds != snoozeEnds)
+                return;
             qCDebug(lcSlackUser) << "User DnD timer expired" << username();
-            m_snoozeEnds = QDateTime();
-            this->setPresence(SlackUser::Active, true);
+            setDnd(false);
         });
     }
     emit snoozeEndsChanged(snoozeEnds);
