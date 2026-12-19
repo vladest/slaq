@@ -26,8 +26,26 @@ ListView {
     property string unreadDividerTs: ""
     property bool markedReadInSession: false
     property int firstUnreadIndex: -1
+    property Item selectingRow: null
+
+    interactive: selectingRow === null
 
     property int lastCount: 0
+
+    function enterSelectionMode(rowItem) {
+        if (!rowItem)
+            return
+        selectingRow = rowItem
+    }
+
+    function exitSelectionMode() {
+        if (selectingRow !== null) {
+            selectingRow = null
+        }
+        if (actions.visible) {
+            actions.close()
+        }
+    }
 
     function updateFirstUnreadIndex() {
         if (isReplies || model == null || unreadDividerTs.length === 0) {
@@ -58,9 +76,47 @@ ListView {
     Connections {
         target: navigationState
         function onTeamChanged() {
+            msgListView.exitSelectionMode()
             if (readTimer.running) {
                 readTimer.stop()
                 forceMarkLatest()
+            }
+        }
+    }
+
+    Connections {
+        target: msgListView.messageInput
+        enabled: msgListView.selectingRow !== null && !!msgListView.messageInput
+        function onActiveFocusChanged() {
+            if (msgListView.messageInput && msgListView.messageInput.activeFocus) {
+                msgListView.exitSelectionMode()
+            }
+        }
+    }
+
+    Shortcut {
+        sequence: "Escape"
+        enabled: msgListView.selectingRow !== null
+        onActivated: msgListView.exitSelectionMode()
+    }
+
+    // Clicking anywhere in the list outside the active message exits selection mode back to swipe-scroll
+    TapHandler {
+        enabled: msgListView.selectingRow !== null
+        onPressedChanged: {
+            if (!pressed || !msgListView.selectingRow)
+                return
+            const pt = point.position
+            const inRow = msgListView.mapToItem(msgListView.selectingRow, pt.x, pt.y)
+            const insideRow = inRow.x >= 0 && inRow.y >= 0
+                              && inRow.x <= msgListView.selectingRow.width
+                              && inRow.y <= msgListView.selectingRow.height
+            const insideBar = actions.visible
+                              && pt.x >= actions.x && pt.y >= actions.y
+                              && pt.x <= actions.x + actions.width
+                              && pt.y <= actions.y + actions.height
+            if (!insideRow && !insideBar) {
+                msgListView.exitSelectionMode()
             }
         }
     }
@@ -179,8 +235,8 @@ ListView {
     }
 
     MessageActionBar { id: actions }
-    onMovementStarted: actions.close()
-    onModelChanged: actions.close()
+    onMovementStarted: if (!selectingRow) actions.close()
+    onModelChanged: exitSelectionMode()
 
     delegate: MessageListItem {
         actionBar: actions

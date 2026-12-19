@@ -31,21 +31,34 @@ MouseArea {
     property var actionBar: null
     readonly property bool canEdit: !isSearchResult && !!model.User && model.User.userId === teamRoot.teamClient.teamInfo().selfId
     readonly property bool actionHovered: actionHover.hovered
+    readonly property bool selecting: !!ListView.view && ListView.view.selectingRow === itemDelegate
+    readonly property bool actionHighlighted: actionHovered || selecting || (!!actionBar && actionBar.visible && actionBar.row === itemDelegate)
+    readonly property real unreadSeparatorHeight: unreadSeparator.visible ? unreadSeparator.height : 0
+
     HoverHandler {
         id: actionHover
         enabled: !!itemDelegate.actionBar
         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
     }
     Timer {
-        interval: 500
-        running: itemDelegate.actionHovered && !itemDelegate.ListView.view.moving
-        onTriggered: itemDelegate.actionBar.showFor(itemDelegate, actionHover.point.position, false)
+        interval: 180
+        running: itemDelegate.actionHovered
+                 && !!itemDelegate.ListView.view
+                 && !itemDelegate.ListView.view.moving
+                 && !itemDelegate.ListView.view.selectingRow
+        onTriggered: itemDelegate.actionBar.showFor(itemDelegate, false)
     }
     TapHandler {
-        enabled: !!itemDelegate.actionBar
+        enabled: !!itemDelegate.actionBar && !itemDelegate.selecting
         acceptedDevices: PointerDevice.TouchScreen | PointerDevice.Stylus
-        longPressThreshold: 0.5
-        onLongPressed: itemDelegate.actionBar.showFor(itemDelegate, point.position, true)
+        longPressThreshold: 0.45
+        onLongPressed: itemDelegate.actionBar.showFor(itemDelegate, true)
+    }
+    onPressed: function(mouse) {
+        if (ListView.view && ListView.view.selectingRow && ListView.view.selectingRow !== itemDelegate) {
+            ListView.view.exitSelectionMode()
+        }
+        mouse.accepted = isSearchResult && model.Permalink !== "" && !selecting
     }
     function react(name) {
         if (name)
@@ -77,10 +90,7 @@ MouseArea {
                 messageInput.updating = false
                 messageInput.loadForEdit("")
             } else {
-                messageInput.updating = true
-                messageInput.messageTime = model.Time
-                messageInput.messageSlackTime = model.SlackTimestamp
-                messageInput.loadForEdit(model.OriginalText)
+                messageInput.beginEdit(model.SlackTimestamp, model.OriginalText)
             }
         }
     }
@@ -94,6 +104,22 @@ MouseArea {
                 itemDelegate.react(imagesCache.getNameByEmoji(emoji))
             }
         }
+    }
+
+    Rectangle {
+        id: rowHighlight
+        x: 4
+        y: itemDelegate.unreadSeparatorHeight
+        width: Math.min(Math.max(1, itemDelegate.width - 8), 12 + itemDelegate.textIndent + Theme.maxMessageTextWidth + 12)
+        height: Math.max(0, itemDelegate.height - itemDelegate.unreadSeparatorHeight)
+        radius: 8
+        color: itemDelegate.selecting
+               ? (Theme.dark(window.palette) ? "#242c37" : "#e6f2fa")
+               : (itemDelegate.actionHighlighted
+                  ? (Theme.dark(window.palette) ? "#1e2024" : "#f2f4f7")
+                  : "transparent")
+        border.width: itemDelegate.selecting ? 1 : 0
+        border.color: itemDelegate.selecting ? "#1d9bd1" : "transparent"
     }
 
     Column {
@@ -205,18 +231,20 @@ MouseArea {
                 }
                 MessageBody {
                     id: contentLabel
-                    width: parent.width
+                    width: Math.min(parent.width, Theme.maxMessageTextWidth)
                     message: model.Text
                     chatModel: itemDelegate.messageChatModel
                     focusTarget: messageInput
                     edited: model.IsChanged
                     action: model.Subtype === "me_message"
+                    selectionEnabled: itemDelegate.selecting
                 }
                 AppMessageContent {
-                    width: parent.width
+                    width: Math.min(parent.width, Theme.maxMessageTextWidth)
                     parts: model.AppParts
                     chatModel: itemDelegate.messageChatModel
                     focusTarget: itemDelegate.messageInput || null
+                    selectionEnabled: itemDelegate.selecting
                     onOpenInSlack: itemDelegate.openAppMessage()
                 }
             }
@@ -247,6 +275,7 @@ MouseArea {
             width: parent.width
             height: implicitHeight
             leftPadding: itemDelegate.textIndent
+            spacing: 8
 
             Repeater {
                 id: attachmentRepeater
@@ -254,9 +283,10 @@ MouseArea {
 
                 delegate: Attachment {
                     required property var modelData
-                    width: column.width
+                    width: Math.max(1, column.width - itemDelegate.textIndent)
                     attachment: modelData ?? null
                     chatModel: itemDelegate.messageChatModel
+                    selectionEnabled: itemDelegate.selecting
                     onOpenInSlack: itemDelegate.openAppMessage()
                 }
             }
@@ -458,7 +488,7 @@ MouseArea {
     }
 
     onClicked: {
-        if (model.Permalink !== "") {
+        if (!selecting && model.Permalink !== "") {
             slackClient.openExternalUrl(model.Permalink)
         }
     }

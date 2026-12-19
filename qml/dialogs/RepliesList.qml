@@ -87,6 +87,7 @@ PanelDrawer {
 
         MessageInput {
             id: msgInput
+            messagesModel: repliesListView.model
             enabled: repliesDialog.visible
             Layout.fillWidth: true
             threadTs: repliesDialog.threadTs

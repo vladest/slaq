@@ -4,12 +4,13 @@ import QtQuick.Controls
 import ".."
 import "../components"
 
-Row {
+Flow {
+    id: grid
     required property var chatModel
+    property bool selectionEnabled: false
     property alias fieldList: repeater.model
 
-    id: grid
-    spacing: Theme.paddingLarge
+    spacing: Theme.paddingMedium
 
     Repeater {
         id: repeater
@@ -17,22 +18,29 @@ Row {
         Column {
             id: field
             required property var modelData
-            width: grid.width / (modelData?.fieldIsShort ? 2 : 1)
+            width: modelData?.fieldIsShort
+                   ? Math.max(120, Math.floor((grid.width - grid.spacing) / 2))
+                   : grid.width
+            spacing: 2
 
             SlaqTextTooltips {
                 width: parent.width
-                font.pointSize: Theme.fontSizeTiny
+                font.pixelSize: 12
                 chat: grid.chatModel
                 font.weight: Font.Bold
+                selectByMouse: grid.selectionEnabled
+                wrapMode: Text.Wrap
                 renderType: Text.QtRendering
                 textFormat: Text.RichText
                 text: field.modelData?.fieldTitle ?? ""
             }
             SlaqTextTooltips {
                 width: parent.width
-                font.pointSize: Theme.fontSizeTiny
+                font.pixelSize: 12
                 chat: grid.chatModel
                 font.weight: Font.Normal
+                selectByMouse: grid.selectionEnabled
+                wrapMode: Text.Wrap
                 renderType: Text.QtRendering
                 textFormat: Text.RichText
                 text: field.modelData?.fieldValue ?? ""

@@ -20,7 +20,7 @@ ColumnLayout {
     property var nickSuggestions: []
     property int currentNickSuggestionIndex: 0
     property bool updating: false
-    property var messageTime
+    property var messagesModel
     property string messageSlackTime
     property string threadTs: ""
 
@@ -32,7 +32,19 @@ ColumnLayout {
     function showNickPopup() { if (enabled) nickPopup.open() }
     function hideNickPopup() { if (nickPopup) nickPopup.close() }
     onEnabledChanged: if (!enabled) hideNickPopup()
-    signal upPressed()
+    function editLatestMessage() {
+        if (!messagesModel)
+            return
+        const message = messagesModel.latestEditableMessage(teamRoot.teamClient.teamInfo().selfId)
+        if (message.ts)
+            beginEdit(message.ts, message.text)
+    }
+
+    function beginEdit(ts, text) {
+        messageSlackTime = ts
+        updating = true
+        loadForEdit(text)
+    }
 
     Layout.fillWidth: true
     Layout.leftMargin: 16
@@ -927,7 +939,8 @@ ColumnLayout {
                             messageInputColumn.updating = false
                             composer.clearDocument()
                         } else {
-                            upPressed()
+                            event.accepted = false
+                            return
                         }
                         event.accepted = true
                     }
@@ -936,8 +949,10 @@ ColumnLayout {
                         if (nickPopupVisible) {
                             currentNickSuggestionIndex = Math.max(currentNickSuggestionIndex - 1, 0)
                             event.accepted = true
-                        } else if (messageInput.length === 0 && event.modifiers === Qt.NoModifier) {
-                            upPressed()
+                        } else if (!messageInputColumn.updating && messageInput.length === 0
+                                   && pendingAttachments.count === 0 && !messageInput.inputMethodComposing
+                                   && event.modifiers === Qt.NoModifier && !event.isAutoRepeat) {
+                            editLatestMessage()
                             event.accepted = true
                         } else {
                             event.accepted = false

@@ -459,6 +459,28 @@ int MessageListModel::countUnread(quint64 lastRead)
     return unread;
 }
 
+QVariantMap MessageListModel::latestEditableMessage(const QString &userId) const
+{
+    if (userId.isEmpty())
+        return {};
+
+    QMutexLocker locker(&m_modelMutex);
+    const Message *latest = nullptr;
+    for (const Message *msg : m_messages) {
+        if (!msg || msg->user_id != userId || msg->ts.isEmpty()
+            || (m_isThreadModel && !isMessageThreadChild(msg)))
+            continue;
+        if (!msg->subtype.isEmpty() && msg->subtype != "me_message"
+            && msg->subtype != "file_share" && msg->subtype != "thread_broadcast")
+            continue;
+        if (!latest || msg->time > latest->time)
+            latest = msg;
+    }
+    if (!latest)
+        return {};
+    return {{QStringLiteral("ts"), latest->ts}, {QStringLiteral("text"), latest->originalText}};
+}
+
 int MessageListModel::firstUnreadRow(const QString &lastReadTs) const
 {
     if (lastReadTs.isEmpty() || lastReadTs == QLatin1String("0000000000.000000") || m_isThreadModel) {
@@ -1118,6 +1140,7 @@ void Attachment::setData(const QJsonObject &data)
     //qDebug().noquote() << "attach:" << QJsonDocument(data).toJson();
     titleLink = QUrl(data.value(QStringLiteral("title_link")).toString());
     title = data.value(QStringLiteral("title")).toString();
+    plainTitle = title;
     pretext = data.value(QStringLiteral("pretext")).toString();
     text = data.value(QStringLiteral("text")).toString();
     fallback = data.value(QStringLiteral("fallback")).toString();
@@ -1130,6 +1153,7 @@ void Attachment::setData(const QJsonObject &data)
         text = fallback;
 
     author_name = data.value(QStringLiteral("author_name")).toString();
+    hasExplicitAuthor = !author_name.isEmpty();
     author_link = QUrl(data.value(QStringLiteral("author_link")).toString());
     author_icon = QUrl(data.value(QStringLiteral("author_icon")).toString());
     thumb_url = QUrl(data.value(QStringLiteral("thumb_url")).toString());
@@ -1139,6 +1163,7 @@ void Attachment::setData(const QJsonObject &data)
     m_isAnimated = data.value(QStringLiteral("is_animated")).toBool(false);
     service_name = data.value(QStringLiteral("service_name")).toString();
     service_url = QUrl(data.value(QStringLiteral("service_url")).toString());
+    service_icon = QUrl(data.value(QStringLiteral("service_icon")).toString());
     video_html = data.value(QStringLiteral("video_html")).toString();
     video_html_size = QSize(data.value("video_html_width").toInt(), data.value("video_html_height").toInt());
 
@@ -1147,7 +1172,7 @@ void Attachment::setData(const QJsonObject &data)
         author_name = service_name;
     }
     if (author_icon.isEmpty()) {
-        author_icon = QUrl(data.value(QStringLiteral("service_icon")).toString());
+        author_icon = service_icon;
     }
     if (!author_link.isEmpty() && SlackSecurity::isSafeExternalUrl(author_link)) {
         author_name = QStringLiteral("<%1|%2>").arg(author_link.toString(), author_name);
@@ -1162,6 +1187,7 @@ void Attachment::setData(const QJsonObject &data)
     ts = QDateTime::fromSecsSinceEpoch(data.value(QStringLiteral("ts")).toInt());
 
     color = data.value(QStringLiteral("color")).toString();
+    hasCustomColor = !color.isEmpty();
     if (color.isEmpty()) {
         color = QStringLiteral("theme");
     } else if (color == QStringLiteral("good")) {

@@ -195,14 +195,7 @@ Page {
         MessageInput {
             id: input
 
-            onUpPressed: {
-                messagesListView.currentIndex = 0
-                var myListItemObject = messagesListView.currentItem
-                if (myListItemObject !== null) {
-                    myListItemObject.editMessage()
-                }
-            }
-
+            messagesModel: messagesListView.model
             enabled: messagesListView.inputEnabled && !replieslist.visible
             placeholder: channel != null ? qsTr("Message #%1").arg(channel.name) : qsTr("Message...")
             onSendMessage: function(content, blocksJson, accentColor) {

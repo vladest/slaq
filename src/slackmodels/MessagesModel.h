@@ -130,11 +130,15 @@ class Attachment: public QObject {
     Q_OBJECT
     Q_PROPERTY(QUrl titleLink MEMBER titleLink CONSTANT)
     Q_PROPERTY(QString title MEMBER title CONSTANT)
+    Q_PROPERTY(QString plainTitle MEMBER plainTitle CONSTANT)
     Q_PROPERTY(QString pretext MEMBER pretext CONSTANT)
     Q_PROPERTY(QString text MEMBER text CONSTANT)
     Q_PROPERTY(QString fallback MEMBER fallback CONSTANT)
     Q_PROPERTY(QVariantList appParts READ appParts CONSTANT)
     Q_PROPERTY(QString color MEMBER color CONSTANT)
+    Q_PROPERTY(bool hasCustomColor MEMBER hasCustomColor CONSTANT)
+    Q_PROPERTY(bool hasExplicitAuthor MEMBER hasExplicitAuthor CONSTANT)
+    Q_PROPERTY(bool isLinkUnfurl READ isLinkUnfurl CONSTANT)
     Q_PROPERTY(QUrl from_url MEMBER from_url CONSTANT)
     Q_PROPERTY(QUrl original_url MEMBER original_url CONSTANT)
     Q_PROPERTY(QUrl imageUrl MEMBER imageUrl CONSTANT)
@@ -145,6 +149,7 @@ class Attachment: public QObject {
     Q_PROPERTY(QUrl thumb_url MEMBER thumb_url CONSTANT)
     Q_PROPERTY(QSize thumb_size MEMBER thumb_size CONSTANT)
     Q_PROPERTY(QUrl service_url MEMBER service_url CONSTANT)
+    Q_PROPERTY(QUrl serviceIcon MEMBER service_icon CONSTANT)
     Q_PROPERTY(QString footer MEMBER footer CONSTANT)
     Q_PROPERTY(QString service_name MEMBER service_name CONSTANT)
     Q_PROPERTY(QUrl footer_icon MEMBER footer_icon CONSTANT)
@@ -160,18 +165,26 @@ public:
     ~Attachment() override;
     void setData(const QJsonObject &data);
     QVariantList appParts() const { return appMessage.rows; }
+    bool isLinkUnfurl() const {
+        return (!from_url.isEmpty() || !original_url.isEmpty())
+               && fields.isEmpty() && appMessage.rows.isEmpty() && !hasCustomColor;
+    }
     AppMessageParts appMessage;
     QUrl titleLink;
     QString title;
+    QString plainTitle;
     QString pretext;
     QString text;
     QString fallback;
     QString color;
+    bool hasCustomColor { false };
+    bool hasExplicitAuthor { false };
     QString author_name;
     QString service_name;
     QUrl from_url;
     QUrl original_url;
     QUrl service_url;
+    QUrl service_icon;
     QUrl author_link;
     QUrl author_icon;
     QUrl thumb_url;
@@ -461,6 +474,7 @@ public slots:
     void processChildMessage(Message *message);
     void updateReactionUsers(Message *message);
     int countUnread(quint64 lastRead);
+    Q_INVOKABLE QVariantMap latestEditableMessage(const QString &userId) const;
     Q_INVOKABLE int firstUnreadRow(const QString &lastReadTs) const;
     void usersModelChanged(const QModelIndex &topLeft, const QModelIndex &bottomRight, const QVector<int> &roles = QVector<int>());
     quint64 lastMessage() const;

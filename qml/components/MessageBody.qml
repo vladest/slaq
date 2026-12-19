@@ -9,6 +9,7 @@ Column {
     required property Item focusTarget
     property bool edited: false
     property bool action: false
+    property bool selectionEnabled: false
     spacing: 7
 
     function sections(text) {
@@ -44,6 +45,7 @@ Column {
                     text: part.modelData.value
                     chat: body.chatModel
                     itemFocusOnUnselect: body.focusTarget
+                    selectByMouse: body.selectionEnabled
                     font.pixelSize: 14
                     font.italic: body.edited
                     font.underline: body.action
@@ -66,7 +68,7 @@ Column {
                               part.modelData.value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") + "</pre>"
                         textFormat: TextEdit.RichText
                         readOnly: true
-                        selectByMouse: true
+                        selectByMouse: body.selectionEnabled
                         wrapMode: TextEdit.WrapAnywhere
                         font.family: "monospace"
                         font.pixelSize: 13

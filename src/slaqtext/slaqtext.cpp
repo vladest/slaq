@@ -593,15 +593,12 @@ int SlackTextPrivate::positionAt(qreal x, qreal y, QTextLine::CursorPosition pos
     int pos = 0;
 
     if (m_tp->richText && m_tp->extra.isAllocated() && m_tp->extra->doc) {
-        //qDebug() << __PRETTY_FUNCTION__ << y << m_tp->layedOutTextRect.height() << m_tp->availableHeight() << m_tp->extra->topPadding;
         QPointF translatedMousePos = QPointF(x, y);
-        translatedMousePos.rx() -= alignedX(m_tp->layedOutTextRect.width(), m_tp->availableWidth(), q->effectiveHAlign());
-        translatedMousePos.ry() -= m_tp->extra->topPadding;
-        //qDebug() << "corrected mouse pos" << translatedMousePos;
+        translatedMousePos.rx() -= q->leftPadding() + alignedX(m_tp->layedOutTextRect.width(), m_tp->availableWidth(), q->effectiveHAlign());
+        translatedMousePos.ry() -= q->topPadding() + alignedY(m_tp->layedOutTextRect.height() + m_tp->lineHeightOffset(), m_tp->availableHeight(), m_tp->vAlign);
         pos = m_tp->extra->doc->documentLayout()->hitTest(translatedMousePos, Qt::FuzzyHit);
     }
     return pos;
-
 }
 
 void SlackText::invalidateFontCaches()
@@ -711,9 +708,24 @@ void SlackText::mousePressEvent(QMouseEvent *event)
 
     d->pressPos = event->position();
 
-    if (d->selectByMouse) {
-        setKeepMouseGrab(false);
+    if (!d->selectByMouse) {
+        if (event->button() == Qt::LeftButton && d->m_tp->richText && d->m_tp->extra.isAllocated() && d->m_tp->extra->doc) {
+            QPointF translated = event->position();
+            translated.rx() -= leftPadding() + alignedX(d->m_tp->layedOutTextRect.width(), d->m_tp->availableWidth(), effectiveHAlign());
+            translated.ry() -= topPadding() + alignedY(d->m_tp->layedOutTextRect.height() + d->m_tp->lineHeightOffset(), d->m_tp->availableHeight(), d->m_tp->vAlign);
+            if (!d->m_tp->extra->doc->documentLayout()->anchorAt(translated).isEmpty()) {
+                event->setAccepted(true);
+                return;
+            }
+        }
+        event->ignore();
+        return;
+    }
+
+    if (event->button() == Qt::LeftButton) {
+        setKeepMouseGrab(true);
         d->selectPressed = true;
+        forceActiveFocus();
         QPointF distanceVector = d->pressPos - d->tripleClickStartPoint;
         if (d->hasPendingTripleClick()
                 && distanceVector.manhattanLength() < QGuiApplication::styleHints()->startDragDistance()) {
@@ -727,9 +739,6 @@ void SlackText::mousePressEvent(QMouseEvent *event)
     int cursor = d->positionAt(event->position());
     d->moveSelectionCursor(cursor, mark);
 
-    //    if (d->focusOnPress && !qGuiApp->styleHints()->setFocusOnTouchRelease())
-    //        ensureActiveFocus();
-
     QQuickLabel::mousePressEvent(event);
     event->setAccepted(true);
 }
@@ -738,9 +747,8 @@ void SlackText::mouseMoveEvent(QMouseEvent *event)
 {
     Q_D(SlackText);
 
-    if (d->selectPressed) {
-        if (qAbs(int(event->position().x() - d->pressPos.x())) > QGuiApplication::styleHints()->startDragDistance())
-            setKeepMouseGrab(true);
+    if (d->selectPressed && d->selectByMouse) {
+        setKeepMouseGrab(true);
         moveCursorSelection(d->positionAt(event->position()), d->mouseSelectionMode);
         event->setAccepted(true);
     } else {
@@ -985,6 +993,14 @@ void SlackText::setSelectByMouse(bool on)
     Q_D(SlackText);
     if (d->selectByMouse != on) {
         d->selectByMouse = on;
+        if (on) {
+            setCursor(Qt::IBeamCursor);
+        } else {
+            unsetCursor();
+            d->selectPressed = false;
+            setKeepMouseGrab(false);
+            d->deselect();
+        }
         emit selectByMouseChanged(on);
     }
 }
@@ -1208,7 +1224,7 @@ void SlackText::selectionChanged()
             d->lastSelectionEnd = d->m_cursor;
         emit selectionEndChanged();
     }
-    if (d->hasSelectedText() == false && d->m_itemFocusOnUnselect != nullptr) {
+    if (d->hasSelectedText() == false && !d->selectByMouse && d->m_itemFocusOnUnselect != nullptr) {
         d->m_itemFocusOnUnselect->forceActiveFocus();
     }
 }
@@ -1292,6 +1308,9 @@ void SlackTextPrivate::processKeyEvent(QKeyEvent* event)
 
     if (event == QKeySequence::Copy) {
         copy();
+        event->accept();
+    } else if (selectByMouse && event == QKeySequence::SelectAll) {
+        q->selectAll();
         event->accept();
     } else {
         event->ignore();

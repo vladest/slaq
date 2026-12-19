@@ -8,6 +8,7 @@ Column {
     required property var parts
     required property var chatModel
     required property Item focusTarget
+    property bool selectionEnabled: false
     signal openInSlack()
     spacing: 5
     visible: parts.length > 0
@@ -75,7 +76,12 @@ Column {
             }
             Component {
                 id: formatted
-                MessageBody { message: part.modelData.text; chatModel: content.chatModel; focusTarget: content.focusTarget }
+                MessageBody {
+                    message: part.modelData.text
+                    chatModel: content.chatModel
+                    focusTarget: content.focusTarget
+                    selectionEnabled: content.selectionEnabled
+                }
             }
             Component {
                 id: divider
@@ -118,6 +124,7 @@ Column {
                                     id: formattedText
                                     SlaqTextTooltips {
                                         text: entry.modelData.text
+                                        selectByMouse: content.selectionEnabled
                                         chat: content.chatModel
                                         itemFocusOnUnselect: content.focusTarget
                                     }
