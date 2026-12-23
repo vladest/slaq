@@ -8,6 +8,7 @@
 #include "networkaccessmanager.h"
 
 class ThreadExecutor;
+class SearchMessagesModel;
 
 class SlackClientThreadSpawner : public QThread
 {
@@ -18,13 +19,30 @@ class SlackClientThreadSpawner : public QThread
     Q_PROPERTY(QString lastTeam READ lastTeam WRITE setLastTeam NOTIFY lastTeamChanged)
     Q_PROPERTY(QDateTime buildTime MEMBER m_buildTime CONSTANT)
     Q_PROPERTY(QString version READ version CONSTANT)
+    Q_PROPERTY(QStringList searchHistory READ searchHistory NOTIFY searchHistoryChanged)
+    Q_PROPERTY(int searchScope READ searchScope WRITE setSearchScope NOTIFY searchScopeChanged)
+    Q_PROPERTY(MessageListModel *searchResultsModel READ searchResultsModel CONSTANT)
 
 public:
+    enum SearchScope {
+        CurrentWorkspace = 0,
+        AllWorkspaces = 1,
+        CurrentChannel = 2,
+        DirectMessages = 3
+    };
+    Q_ENUM(SearchScope)
+
     explicit SlackClientThreadSpawner(QObject *parent = nullptr);
     virtual ~SlackClientThreadSpawner();
 
     QString lastTeam() const;
     bool isOnline();
+    QStringList searchHistory() const;
+    int searchScope() const;
+    void setSearchScope(int scope);
+    MessageListModel *searchResultsModel() const;
+    Q_INVOKABLE void removeSearchHistoryItem(const QString &query);
+    Q_INVOKABLE void clearSearchHistory();
 
     Q_INVOKABLE SlackTeamClient *slackClient(const QString& teamId);
     Q_INVOKABLE SlackUser *selfUser(const QString& teamId);
@@ -39,6 +57,15 @@ public:
     Q_INVOKABLE QVariantList activeHuddles(const QString &teamId);
     Q_INVOKABLE Chat *getChannel(const QString& teamId, const QString& channelId);
     Q_INVOKABLE void openChannelMention(const QString &teamId, const QString &channelId);
+    Q_INVOKABLE QVariantMap userGroupDetails(const QString &teamId, const QString &userGroupId);
+    Q_INVOKABLE void requestUserGroupDetails(const QString &teamId, const QString &userGroupId);
+    Q_INVOKABLE QString teamDomain(const QString &teamId);
+    Q_INVOKABLE QVariantMap userPreferences(const QString &teamId) const;
+    Q_INVOKABLE void requestUserPreferences(const QString &teamId);
+    Q_INVOKABLE void setUserPreference(const QString &teamId, const QString &key, const QVariant &value);
+    Q_INVOKABLE void openSearchResult(const QString &teamId, const QString &channelId,
+                                      const QString &messageTs, const QString &threadTs = QString());
+    Q_INVOKABLE void loadMessagesAround(const QString &teamId, const QString &channelId, const QString &targetTs);
     Q_INVOKABLE void dumpChannel(const QString& teamId, const QString& channelId);
     Q_INVOKABLE QString resourceForFileType(const QString& fileType, const QString& fileName);
     Q_INVOKABLE SlackOAuthManager *oauthManager() const { return m_oauthManager; }
@@ -77,6 +104,7 @@ signals:
     void channelCountersUpdated(const QString& teamId, const QString& channelId, int unreadMessages, int unreadPersonalMessages);
     void badgeCountsUpdated(const QString& teamId, int unreadActivity, int unreadMentions);
     void channelOpenRequested(const QString &teamId, Chat *channel);
+    void messageJumpRequested(const QString &teamId, Chat *channel, const QString &messageTs, const QString &threadTs);
     void channelJoined(const QString& teamId, const QString& channelId);
     void channelLeft(const QString& teamId, const QString& channelId);
 
@@ -93,7 +121,13 @@ signals:
     void lastTeamChanged(QString lastTeam);
     void teamLeft(const QString& teamId);
     void onlineChanged(bool isOnline);
-    void searchResultsReady(const QString& query, int page, int pages, const QString &teamId);
+    void searchResultsReady(const QString& query, int page, int pages, const QString &teamId,
+                            int scope, int totalCount, bool stillLoading);
+    void searchHistoryChanged();
+    void searchScopeChanged();
+    void workspaceSwitchRequested(const QString &teamId);
+    void userGroupDetailsLoaded(const QString &teamId, const QString &userGroupId);
+    void userPreferencesChanged(const QString &teamId, const QVariantMap &prefs, bool syncedFromSlack);
     void userTyping(const QString& teamId, const QString& channelId, const QString& userName, const QString& threadTs);
 
     void chatsModelChanged(const QString& teamId, ChatsModel* chatsModel);
@@ -137,6 +171,8 @@ public slots:
 
     //messages
     void searchMessages(const QString& teamId, const QString& searchString, int page = 1);
+    void searchMessagesWithScope(const QString& teamId, const QString& searchString,
+                                 int scope, const QString& channelId = QString());
     void loadMessages(const QString& teamId, const QString& channelId);
     void loadBrowseableChannels(const QString& teamId);
     void postMessage(const QString& teamId, const QString& channelId, const QString& content,
@@ -158,7 +194,8 @@ public slots:
     void onChannelUpdated(Chat *chat);
     void onChannelJoined(Chat *chat);
     void onChannelLeft(const QString &channelId);
-    void onSearchMessagesReceived(const QJsonArray &messages, int total, const QString &query, int page, int pages);
+    void onSearchMessagesReceived(const QJsonArray &messages, int total, const QString &query,
+                                  int page, int pages, quint64 generation);
 
     //chats
     void openChat(const QString& teamId, const QStringList &userIds, const QString &channelId = QString());
@@ -187,6 +224,9 @@ public slots:
 
     void sendUserTyping(const QString& teamId, const QString& channelId, const QString& threadTs);
     void updateUserInfo(const QString& teamId, SlackUser *user);
+    void updateUserProfile(const QString &teamId, const QVariantMap &profileFields);
+    void updateUserStatus(const QString &teamId, const QString &statusText,
+                          const QString &statusEmoji, qint64 expiration = 0);
     void updateUserAvatar(const QString& teamId, const QString &filePath, int cropSide = 0, int cropX = 0, int cropY = 0);
 
     void setPresence(const QString& teamId, bool isAway);
@@ -202,6 +242,7 @@ protected:
     void run() override;
 
 private slots:
+    void onUserPreferencesLoaded(const QString &teamId, const QVariantMap &prefs, bool syncedFromSlack);
     void onOAuthAuthenticated(const QString &userId,
                               const QString &teamId,
                               const QString &teamName,
@@ -216,6 +257,9 @@ private:
                                              const QString &accessToken = QString(""),
                                              const QString &sessionCookie = QString(""));
     bool checkForPersonal(const QString &msg, SlackUser *selfUser);
+    void recordSearchHistory(const QString &query);
+    QString buildScopedQuery(const QString &teamId, const QString &rawQuery,
+                             SearchScope scope, const QString &channelId) const;
 
 private:
     QQmlObjectListModel<TeamInfo> m_teamsModel;
@@ -230,6 +274,23 @@ private:
     QHash<QString, QString> m_fileTypesCache;
     NetworkAccessManager m_qnam;
     SlackOAuthManager *m_oauthManager { nullptr };
+    struct PendingJump {
+        QString messageTs;
+        QString threadTs;
+    };
+    QHash<QString, PendingJump> m_pendingJumps;
+    QStringList m_searchHistory;
+    int m_searchScope { CurrentWorkspace };
+    SearchMessagesModel *m_searchResultsModel { nullptr };
+    quint64 m_searchGeneration { 0 };
+    int m_pendingSearchResponses { 0 };
+    int m_activeSearchTotal { 0 };
+    int m_activeSearchScope { CurrentWorkspace };
+    QString m_activeSearchDisplayQuery;
+    QString m_activeSearchTeamId;
+    QString m_activeScopedQuery;
+    mutable QHash<QString, QVariantMap> m_userPrefs;
+    QSet<QString> m_userPrefsSynced;
 };
 
 template<typename Callable>

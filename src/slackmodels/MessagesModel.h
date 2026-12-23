@@ -350,6 +350,7 @@ struct Message {
     QString team_id;
     //available only in search results
     QString channelName;
+    QString channelUserId;
     QString userName;
 
     QStringList pinnedTo;
@@ -429,7 +430,8 @@ public:
         HuddleLinks,
         ThreadLatestReplyTime,
         AppParts,
-        MessageChannelId
+        MessageChannelId,
+        MessageTeamId
     };
 
     MessageListModel(QObject *parent, UsersModel *usersModel, const QString& channelId, bool isThreadModel = false);
@@ -476,6 +478,7 @@ public slots:
     int countUnread(quint64 lastRead);
     Q_INVOKABLE QVariantMap latestEditableMessage(const QString &userId) const;
     Q_INVOKABLE int firstUnreadRow(const QString &lastReadTs) const;
+    Q_INVOKABLE int rowForTimestamp(const QString &slackTs) const;
     void usersModelChanged(const QModelIndex &topLeft, const QModelIndex &bottomRight, const QVector<int> &roles = QVector<int>());
     quint64 lastMessage() const;
     void requestMissedMessages();

@@ -12,8 +12,10 @@ MouseArea {
     id: itemDelegate
     height: column.implicitHeight
     hoverEnabled: true
+    cursorShape: isSearchResult ? Qt.PointingHandCursor : Qt.ArrowCursor
     property bool isSearchResult: false
     property bool isReplies: false
+    property bool highlighted: false
     property bool emojiSelectorCalled: false
 
     property var messagesModel: model
@@ -58,7 +60,7 @@ MouseArea {
         if (ListView.view && ListView.view.selectingRow && ListView.view.selectingRow !== itemDelegate) {
             ListView.view.exitSelectionMode()
         }
-        mouse.accepted = isSearchResult && model.Permalink !== "" && !selecting
+        mouse.accepted = isSearchResult && !selecting
     }
     function react(name) {
         if (name)
@@ -113,13 +115,18 @@ MouseArea {
         width: Math.min(Math.max(1, itemDelegate.width - 8), 12 + itemDelegate.textIndent + Theme.maxMessageTextWidth + 12)
         height: Math.max(0, itemDelegate.height - itemDelegate.unreadSeparatorHeight)
         radius: 8
-        color: itemDelegate.selecting
-               ? (Theme.dark(window.palette) ? "#242c37" : "#e6f2fa")
-               : (itemDelegate.actionHighlighted
-                  ? (Theme.dark(window.palette) ? "#1e2024" : "#f2f4f7")
-                  : "transparent")
-        border.width: itemDelegate.selecting ? 1 : 0
-        border.color: itemDelegate.selecting ? "#1d9bd1" : "transparent"
+        color: itemDelegate.highlighted
+               ? (Theme.dark(window.palette) ? "#3b341b" : "#fff3c4")
+               : (itemDelegate.selecting
+                  ? (Theme.dark(window.palette) ? "#242c37" : "#e6f2fa")
+                  : ((itemDelegate.actionHighlighted || (itemDelegate.isSearchResult && itemDelegate.containsMouse))
+                     ? (Theme.dark(window.palette) ? "#1e2024" : "#f2f4f7")
+                     : "transparent"))
+        border.width: (itemDelegate.selecting || itemDelegate.highlighted) ? 1 : 0
+        border.color: itemDelegate.highlighted
+                      ? "#e0a800"
+                      : (itemDelegate.selecting ? "#1d9bd1" : "transparent")
+        Behavior on color { ColorAnimation { duration: 200 } }
     }
 
     Column {
@@ -195,7 +202,10 @@ MouseArea {
                             font.bold: true
                             color: Theme.primary(palette)
                             ProfileHoverHandler { user: model.User }
-                            TapHandler { onTapped: if (model.User) messageInput.insertMention(model.User.username) }
+                            TapHandler {
+                                enabled: !itemDelegate.isSearchResult && !!itemDelegate.messageInput
+                                onTapped: if (model.User && itemDelegate.messageInput) itemDelegate.messageInput.insertMention(model.User.username)
+                            }
                         }
                         Label {
                             visible: !!model.User?.isBot
@@ -204,7 +214,7 @@ MouseArea {
                             color: Theme.secondary(palette)
                         }
                         Label {
-                            text: Qt.formatTime(model.Time, "HH:mm")
+                            text: Qt.formatTime(model.Time, settings.use24HourClock ? "HH:mm" : "h:mm AP")
                             font.pixelSize: 12
                             color: Theme.secondary(palette)
                             ToolTip.visible: timeHover.hovered
@@ -220,11 +230,13 @@ MouseArea {
                         Label {
                             id: channelLabel
                             enabled: isSearchResult
-                            visible: isSearchResult
-                            text: "#"+model.ChannelName
-                            font.pixelSize: Theme.fontSizeLarge
-                            font.bold: true
-                            font.italic: false
+                            visible: isSearchResult && text.length > 0
+                            text: model.ChannelName
+                            font.pixelSize: 13
+                            font.weight: Font.DemiBold
+                            color: Theme.secondary(palette)
+                            elide: Text.ElideRight
+                            Layout.maximumWidth: 220
                         }
                         Item { Layout.fillWidth: true }
                     }
@@ -488,7 +500,18 @@ MouseArea {
     }
 
     onClicked: {
-        if (!selecting && model.Permalink !== "") {
+        if (selecting)
+            return
+        if (isSearchResult) {
+            if (model.MessageChannelId && model.MessageChannelId.length > 0) {
+                slackClient.openSearchResult(itemDelegate.messageWorkspaceId,
+                                             model.MessageChannelId,
+                                             model.SlackTimestamp,
+                                             model.ThreadTs)
+            } else if (model.Permalink !== "") {
+                slackClient.openExternalUrl(model.Permalink)
+            }
+        } else if (model.Permalink !== "") {
             slackClient.openExternalUrl(model.Permalink)
         }
     }
@@ -499,6 +522,9 @@ MouseArea {
             if (link.indexOf("slaq://channel/") === 0) {
                 var id = link.replace("slaq://channel/", "")
                 slackClient.openChannelMention(itemDelegate.messageWorkspaceId, id)
+            } else if (link.indexOf("slaq://usergroup/") === 0) {
+                var groupId = link.replace("slaq://usergroup/", "")
+                userGroupDrawer.showFor(itemDelegate.messageWorkspaceId, groupId)
             }
         } else {
             slackClient.openExternalUrl(link)

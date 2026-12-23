@@ -41,12 +41,26 @@ Page {
         messagesListView.markLatest()
     }
 
-    function openReplies(model, messageindex, msg) {
+    function openReplies(model, messageindex, msg, highlightReplyTs) {
         replieslist.parentMessagesModel = model
         replieslist.threadTs = msg.ThreadTs || msg.SlackTimestamp
         replieslist.parentMessageIndex = messageindex
-        replieslist.channelName = channel.name
-        replieslist.open()
+        const isChan = channel && (channel.type === ChatsModel.Channel || channel.type === ChatsModel.Group)
+        replieslist.channelName = (isChan ? "#" : "") + channelRoot.title
+        replieslist.pendingReplyTs = highlightReplyTs || ""
+        if (replieslist.opened) {
+            replieslist.loadParentThread()
+        } else {
+            replieslist.open()
+        }
+    }
+
+    function prepareJump(messageTs, threadTs) {
+        messagesListView.prepareJump(messageTs, threadTs)
+    }
+
+    function jumpToMessage(messageTs, threadTs) {
+        messagesListView.jumpToMessage(messageTs, threadTs)
     }
 
     readonly property string openThread: replieslist.visible ? replieslist.threadTs : ""
@@ -153,7 +167,10 @@ Page {
                             function handleLink(link) {
                                 if (link.startsWith("slaq://channel/"))
                                     slackClient.openChannelMention(teamRoot.workspaceId, link.slice(15))
-                                else slackClient.openExternalUrl(link)
+                                else if (link.startsWith("slaq://usergroup/")) {
+                                    conversationInfo.close()
+                                    userGroupDrawer.showFor(teamRoot.workspaceId, link.slice(17))
+                                } else slackClient.openExternalUrl(link)
                             }
                         }
                         Label { width: parent.width; visible: text.length > 0; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: channel ? channel.purpose : "" }
@@ -190,7 +207,7 @@ Page {
 
         }
 
-        TypingIndicator { text: channelRoot.typingText(channelRoot.openThread, false) }
+        TypingIndicator { text: settings.showTypingIndicators ? channelRoot.typingText(channelRoot.openThread, false) : "" }
 
         MessageInput {
             id: input

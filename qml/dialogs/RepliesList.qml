@@ -19,18 +19,25 @@ PanelDrawer {
     property var parentMessagesModel
     property var parentMessage
     property string threadTs: ""
+    property string pendingReplyTs: ""
 
     property alias atBottom: repliesListView.atYEnd
 
-    onOpened: msgInput.messageInput.forceActiveFocus()
-
-    onAboutToShow: {
+    function loadParentThread() {
         if (parentMessageIndex !== -1 && parentMessagesModel) {
             parentMessage = parentMessagesModel.messageAt(parentMessageIndex)
             repliesListView.model = parentMessagesModel.createThread(parentMessage)
             console.log("thread", parentMessagesModel, parentMessageIndex, threadTs)
+            if (pendingReplyTs.length > 0) {
+                repliesListView.jumpToReply(pendingReplyTs)
+                pendingReplyTs = ""
+            }
         }
     }
+
+    onOpened: msgInput.messageInput.forceActiveFocus()
+
+    onAboutToShow: loadParentThread()
 
     ColumnLayout {
         anchors.fill: parent
@@ -56,7 +63,7 @@ PanelDrawer {
                     Layout.fillWidth: true
                     font.pixelSize: 12
                     opacity: 0.7
-                    text: "#" + repliesDialog.channelName
+                    text: repliesDialog.channelName
                     elide: Text.ElideRight
                 }
             }

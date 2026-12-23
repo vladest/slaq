@@ -7,6 +7,7 @@
 #include <QJsonArray>
 #include <QSet>
 #include <QMutexLocker>
+#include <QUrlQuery>
 #include "UsersModel.h"
 #include "ChatsModel.h"
 #include "MessagesModel.h"
@@ -30,7 +31,9 @@ static const QRegularExpression &existingUserPattern() {
 
 MessageListModel::MessageListModel(QObject *parent, UsersModel *usersModel, const QString &channelId, bool isThreadModel) : QAbstractListModel(parent),
     m_usersModel(usersModel), m_channelId(channelId), m_isThreadModel(isThreadModel) {
-    connect(m_usersModel, &UsersModel::dataChanged, this, &MessageListModel::usersModelChanged);
+    if (m_usersModel != nullptr) {
+        connect(m_usersModel, &UsersModel::dataChanged, this, &MessageListModel::usersModelChanged);
+    }
 }
 
 MessageListModel::~MessageListModel()
@@ -67,6 +70,8 @@ QVariant MessageListModel::data(const QModelIndex &index, int role) const
         return message->appMessage.rows;
     case MessageChannelId:
         return message->channel_id.isEmpty() ? m_channelId : message->channel_id;
+    case MessageTeamId:
+        return message->team_id;
     case Text:
         return message->appMessage.replacesFallback && message->huddleLinks.isEmpty() ? QString() : message->text;
     case Subtype:
@@ -511,6 +516,25 @@ int MessageListModel::firstUnreadRow(const QString &lastReadTs) const
     return firstUnread;
 }
 
+int MessageListModel::rowForTimestamp(const QString &slackTs) const
+{
+    if (slackTs.isEmpty()) {
+        return -1;
+    }
+    const quint64 targetTime = slackTsToInternalTs(slackTs);
+    QMutexLocker locker(&m_modelMutex);
+    for (int i = 0; i < m_messages.count(); ++i) {
+        const Message *msg = m_messages.at(i);
+        if (msg == nullptr) {
+            continue;
+        }
+        if (msg->ts == slackTs || (targetTime > 0 && msg->time == targetTime)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
 void MessageListModel::usersModelChanged(const QModelIndex &topLeft, const QModelIndex &bottomRight, const QVector<int> &roles)
 {
     Q_UNUSED(bottomRight) //TODO: ??
@@ -518,7 +542,14 @@ void MessageListModel::usersModelChanged(const QModelIndex &topLeft, const QMode
         qCWarning(lcMessageListModel) << __PRETTY_FUNCTION__ << "roles are empty";
         return;
     }
-    ::SlackUser* _user = qvariant_cast<::SlackUser*>(m_usersModel->data(topLeft, roles.at(0)));
+    UsersModel *srcUsers = qobject_cast<UsersModel*>(sender());
+    if (srcUsers == nullptr) {
+        srcUsers = m_usersModel;
+    }
+    if (srcUsers == nullptr) {
+        return;
+    }
+    ::SlackUser* _user = qvariant_cast<::SlackUser*>(srcUsers->data(topLeft, roles.at(0)));
     if (_user != nullptr) {
         //qWarning() << "USER CHANGED" << _user->userId() << _user->username();
         //got thru messages and inform about user gets changed
@@ -534,6 +565,15 @@ void MessageListModel::usersModelChanged(const QModelIndex &topLeft, const QMode
             if (_userId == _user->userId() || (_userId == _user->botId())) {
                 QModelIndex modelIndex = index(i);
                 emit dataChanged(modelIndex, modelIndex, QVector<int>() << User);
+            }
+            Message *msg = m_messages.at(i);
+            if (!msg->channelUserId.isEmpty() && msg->channelUserId == _user->userId()) {
+                const QString displayName = !_user->fullName().isEmpty() ? _user->fullName() : _user->username();
+                if (!displayName.isEmpty()) {
+                    msg->channelName = QStringLiteral("@") + displayName;
+                    QModelIndex modelIndex = index(i);
+                    emit dataChanged(modelIndex, modelIndex, QVector<int>() << SearchChannelName);
+                }
             }
         }
     }
@@ -778,33 +818,47 @@ void MessageListModel::addMessages(const QList<Message*> &messages, bool hasMore
 
     if (threadTs.isEmpty()) {
         m_hasMore = hasMore;
-        //prepare messages for adding to model
-        //preanalysis, where to add messages, we need to know it to correctly inform model
-        //assume, we have no clue, if the messages suppose to be prepended or appended
-
-
+        // Deduplicate against already loaded messages and handle both contiguous appends/prepends
+        // and out-of-order windows (e.g. jumping to an older search result).
         QList<Message*> _toAppend;
         QList<Message*> _toPrepend;
+        QList<Message*> _toMerge;
         for (Message* message : messages) {
-            if (isThread && this->message(message->ts) != nullptr) {
+            if (message == nullptr) {
+                continue;
+            }
+            if (this->message(message->ts) != nullptr) {
                 delete message;
                 continue;
             }
-            const bool isLater = m_messages.count() > 0 && message->time > m_messages.first()->time;
-
-            if (isThread) {
-                if (isLater)
-                    _toAppend.prepend(message);
-                else
+            if (m_messages.isEmpty()) {
+                // conversations.replies returns thread messages oldest-first (ascending),
+                // whereas conversations.history returns channel messages newest-first (descending).
+                // Model stores newest at index 0 (ListView.BottomToTop displays oldest at top).
+                if (isThread)
                     _toPrepend.append(message);
-            } else {
-                if (isLater)
-                    _toPrepend.prepend(message);
                 else
                     _toAppend.append(message);
+                continue;
+            }
+            const quint64 newestTime = m_messages.first()->time;
+            const quint64 oldestTime = m_messages.last()->time;
+            if (isThread) {
+                if (message->time > newestTime)
+                    _toPrepend.append(message);
+                else if (message->time < oldestTime)
+                    _toAppend.prepend(message);
+                else
+                    _toMerge.append(message);
+            } else {
+                if (message->time > newestTime)
+                    _toPrepend.prepend(message);
+                else if (message->time < oldestTime)
+                    _toAppend.append(message);
+                else
+                    _toMerge.append(message);
             }
         }
-        //qDebug() << _toAppend.count() << _toPrepend.count();
         if (_toAppend.count() > 0) {
             beginInsertRows(QModelIndex(), m_messages.count(), m_messages.count() + _toAppend.count() - 1);
             for (Message* message : _toAppend) {
@@ -836,6 +890,30 @@ void MessageListModel::addMessages(const QList<Message*> &messages, bool hasMore
                 m_modelMutex.unlock();
             }
             endInsertRows();
+        }
+        if (_toMerge.count() > 0) {
+            beginResetModel();
+            for (Message *message : _toMerge) {
+                updateReactionUsers(message);
+                preprocessMessage(message);
+                m_modelMutex.lock();
+                m_messages.append(message);
+                m_modelMutex.unlock();
+            }
+            {
+                QMutexLocker locker(&m_modelMutex);
+                std::sort(m_messages.begin(), m_messages.end(), Message::compare);
+                for (int i = 0; i < m_messages.count(); ++i) {
+                    if (i + 1 < m_messages.count()) {
+                        m_messages[i]->isSameUser = (m_messages[i]->user_id == m_messages[i + 1]->user_id);
+                        m_messages[i]->timeDiffMs = internalTsDiff(m_messages[i + 1]->time, m_messages[i]->time);
+                    } else {
+                        m_messages[i]->isSameUser = false;
+                        m_messages[i]->timeDiffMs = 0;
+                    }
+                }
+            }
+            endResetModel();
         }
     } else {
         Message* parentMsg = message(threadTs);
@@ -886,6 +964,7 @@ QHash<int, QByteArray> MessageListModel::roleNames() const
     QHash<int, QByteArray> names;
     names[AppParts] = "AppParts";
     names[MessageChannelId] = "MessageChannelId";
+    names[MessageTeamId] = "MessageTeamId";
     names[Text] = "Text";
     names[Subtype] = "Subtype";
     names[HuddleLinks] = "HuddleLinks";
@@ -1042,7 +1121,13 @@ void Message::setData(const QJsonObject &data)
     }
     //search results
     userName = data.value(QStringLiteral("username")).toString();
-    permalink = data.value(QStringLiteral("permalink")).toString();
+    permalink = QUrl(data.value(QStringLiteral("permalink")).toString());
+    if (thread_ts.isEmpty() && permalink.isValid()) {
+        const QString permalinkThreadTs = QUrlQuery(permalink).queryItemValue(QStringLiteral("thread_ts"));
+        if (!permalinkThreadTs.isEmpty()) {
+            thread_ts = permalinkThreadTs;
+        }
+    }
     if (user_id.isEmpty()) {
         const QString& subtype = data.value(QStringLiteral("subtype")).toString(QStringLiteral("default"));
         if (subtype == QStringLiteral("bot_message")) {

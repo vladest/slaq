@@ -25,7 +25,13 @@ SlackText {
         }
         mentionProfileCard.leave(slaqText)
         if (link !== "") {
-            msgToolTip.text = link
+            const teamMatch = /^slaq:\/\/usergroup\/([A-Z0-9]+)$/.exec(link)
+            if (teamMatch && chat) {
+                const handle = chat.userGroupHandle(teamMatch[1]) || chat.userGroupName(teamMatch[1]) || teamMatch[1]
+                msgToolTip.text = (handle.startsWith("@") ? handle : ("@" + handle)) + " — " + qsTr("Click to view team")
+            } else {
+                msgToolTip.text = link
+            }
             var coord = mapToItem(teamsSwipe, x, y)
             msgToolTip.x = coord.x - msgToolTip.width/2
             msgToolTip.y = coord.y - (msgToolTip.height + Theme.paddingLarge)

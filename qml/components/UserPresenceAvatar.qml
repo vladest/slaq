@@ -24,13 +24,13 @@ RoundedAvatar {
         radius: width / 2
         border.width: 1
         border.color: avatar.palette.window
-        color: presence === User.Active ? "#2bac76" : presence === User.Dnd ? "#d95865" : Theme.secondary(avatar.palette)
+        color: presence === User.Active ? "#2bac76" : presence === User.Dnd ? "#d95865" : "#f2994a"
 
         Rectangle {
             anchors.centerIn: parent
-            visible: dot.presence !== User.Active
+            visible: dot.presence === User.Dnd
             width: 5
-            height: dot.presence === User.Away ? 5 : 1
+            height: 1
             radius: height / 2
             color: avatar.palette.window
         }

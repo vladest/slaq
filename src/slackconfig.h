@@ -27,6 +27,8 @@ public:
 
     QStringList teams();
     void setTeams(const QStringList& teams);
+    QStringList searchHistory();
+    void setSearchHistory(const QStringList &history);
     QString accessToken(const QString& teamId);
     QString sessionCookie(const QString& teamId);
     QString sessionCookieForToken(const QString& token);

@@ -24,45 +24,41 @@ Page {
         }
     }
 
-    Menu {
+    UserProfileMenu {
         id: userMenu
-        Action {
-            text: qsTr("Photo/Status")
-            onTriggered: {
-                userDialog.user = selfUser
-                userDialog.teamId = teamRoot.workspaceId
-                userDialog.open()
-            }
+        parent: Overlay.overlay
+        teamId: teamRoot.workspaceId
+        teamName: channelsList.title
+        user: channelsList.selfUser
+        onProfileRequested: {
+            userDialog.openFor(teamRoot.workspaceId, channelsList.selfUser)
         }
-        Menu {
-            title: qsTr("Presence")
-            MenuItem {
-                text: qsTr("Away")
-                checked: selfUser != null && selfUser.presence == User.Away
-                checkable: true
-                icon.source: "qrc:/icons/away-icon.png"
-                icon.color: "transparent"
-                onTriggered: {
-                    if (selfUser.presence == User.Dnd) {
-                        slackClient.cancelDnD(teamRoot.workspaceId)
-                    }
-                    slackClient.setPresence(teamRoot.workspaceId, !(selfUser.presence == User.Away))
-                }
-            }
-            MenuItem {
-                text: qsTr("DnD")
-                checkable: true
-                checked: selfUser != null ? selfUser.presence === User.Dnd : false
-                icon.source: "qrc:/icons/dnd-icon.png"
-                icon.color: "transparent"
-                onTriggered: {
-                    dndDialog.user = selfUser
-                    dndDialog.teamId = teamRoot.workspaceId
-                    dndDialog.isDnd = (selfUser.presence == User.Dnd ? true : false)
-                    dndDialog.open()
-                }
-            }
+        onPreferencesRequested: {
+            profilePreferencesDialog.openFor(teamRoot.workspaceId, channelsList.title, channelsList.selfUser, 1)
         }
+        onNotificationsRequested: {
+            dndDialog.user = channelsList.selfUser
+            dndDialog.teamId = teamRoot.workspaceId
+            dndDialog.isDnd = (channelsList.selfUser !== null && channelsList.selfUser.presence === User.Dnd)
+            dndDialog.open()
+        }
+        onSignOutRequested: {
+            signOutDialog.open()
+        }
+    }
+
+    Dialog {
+        id: signOutDialog
+        anchors.centerIn: Overlay.overlay
+        parent: Overlay.overlay
+        modal: true
+        title: qsTr("Sign out")
+        standardButtons: Dialog.Yes | Dialog.Cancel
+        Label {
+            text: qsTr("Sign out of %1?").arg(channelsList.title)
+            wrapMode: Text.Wrap
+        }
+        onAccepted: slackClient.leaveTeam(teamRoot.workspaceId)
     }
 
     header: Item {
@@ -72,15 +68,25 @@ Page {
             anchors.margins: 8
             spacing: 8
             ToolButton {
+                id: avatarButton
                 padding: 0
                 Layout.preferredWidth: 32
                 Layout.preferredHeight: 32
                 Accessible.name: qsTr("User menu")
-                contentItem: RoundedAvatar {
-                    name: selfUser ? selfUser.fullName || selfUser.username : ""
-                    source: selfUser && selfUser.avatarUrl.toString() ? "image://emoji/slack/" + selfUser.avatarUrl : ""
+                contentItem: UserPresenceAvatar {
+                    radius: 6
+                    user: channelsList.selfUser
                 }
-                onClicked: userMenu.open()
+                onClicked: {
+                    if (userMenu.opened) {
+                        userMenu.close()
+                    } else {
+                        const pt = avatarButton.mapToItem(Overlay.overlay, 0, avatarButton.height + 6)
+                        userMenu.x = Math.max(8, Math.min(window.width - userMenu.width - 8, pt.x))
+                        userMenu.y = Math.max(8, Math.min(window.height - userMenu.height - 8, pt.y))
+                        userMenu.open()
+                    }
+                }
             }
             ColumnLayout {
                 Layout.fillWidth: true
@@ -123,10 +129,29 @@ Page {
         filterCaseSensitivity: Qt.CaseInsensitive
         filterPattern: conversationFilter.text.trim().replace(/^#/, "")
         sourceModel: channelModel
-        filters: SFPM.ValueFilter {
-            roleName: "SidebarVisible"
-            value: true
-        }
+        filters: [
+            SFPM.ValueFilter {
+                roleName: "SidebarVisible"
+                value: true
+            },
+            SFPM.ValueFilter {
+                enabled: settings.sidebarFilterMode === 2 && conversationFilter.text.trim().length === 0
+                roleName: "HasUnreads"
+                value: true
+            },
+            SFPM.ValueFilter {
+                enabled: !settings.showSidebarStarred
+                inverted: true
+                roleName: "Section"
+                value: qsTr("Starred")
+            },
+            SFPM.ValueFilter {
+                enabled: !settings.showSidebarApps
+                inverted: true
+                roleName: "Section"
+                value: qsTr("Apps")
+            }
+        ]
     }
 
     SearchInput {
@@ -139,9 +164,11 @@ Page {
 
     HuddlesSection {
         id: huddlesSection
+        visible: settings.showSidebarHuddles
         anchors.top: conversationFilter.bottom
         x: 8
         width: parent.width - 16
+        height: visible ? implicitHeight : 0
         teamId: teamRoot.workspaceId
         chats: channelsList.channelModel
     }

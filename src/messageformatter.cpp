@@ -170,7 +170,8 @@ void MessageFormatter::replaceLinks(ChatsModel *chatModel, QString &message, QLi
                 name = hrefs.size() > 1 ? hrefs.at(1).toString() : id;
             if (!name.startsWith(u'@'))
                 name.prepend(u'@');
-            output.append(name.toHtmlEscaped());
+            output.append(QStringLiteral("<a href=\"slaq://usergroup/%1\">%2</a>")
+                              .arg(id.toHtmlEscaped(), name.toHtmlEscaped()));
             continue;
         }
 

@@ -25,22 +25,199 @@ ChatsModel::~ChatsModel()
     m_rowById.clear();
 }
 
+QString ChatsModel::userGroupName(const QString &id) const
+{
+    const auto it = m_userGroups.constFind(id);
+    if (it == m_userGroups.constEnd())
+        return {};
+    return !it->name.isEmpty() ? it->name : it->handle;
+}
+
+QString ChatsModel::userGroupHandle(const QString &id) const
+{
+    const auto it = m_userGroups.constFind(id);
+    if (it == m_userGroups.constEnd())
+        return {};
+    return !it->handle.isEmpty() ? it->handle : it->name;
+}
+
+QStringList ChatsModel::userGroupChannelIds(const QString &id) const
+{
+    const auto it = m_userGroups.constFind(id);
+    return it != m_userGroups.constEnd() ? it->channelIds : QStringList();
+}
+
 void ChatsModel::setUserGroups(const QJsonArray &groups)
 {
-    QHash<QString, QString> names;
+    QHash<QString, UserGroupInfo> parsed;
     for (const auto &entry : groups) {
         const QJsonObject group = entry.toObject();
         const QString id = group.value(QStringLiteral("id")).toString();
-        QString name = group.value(QStringLiteral("name")).toString().trimmed();
-        if (name.isEmpty())
-            name = group.value(QStringLiteral("handle")).toString();
-        if (!id.isEmpty() && !name.isEmpty())
-            names.insert(id, name);
+        if (id.isEmpty())
+            continue;
+        UserGroupInfo info;
+        info.id = id;
+        info.handle = group.value(QStringLiteral("handle")).toString().trimmed();
+        info.name = group.value(QStringLiteral("name")).toString().trimmed();
+        if (info.name.isEmpty())
+            info.name = info.handle;
+        if (info.name.isEmpty())
+            continue;
+        info.description = group.value(QStringLiteral("description")).toString().trimmed();
+        info.userCount = group.value(QStringLiteral("user_count")).toInt();
+        info.disabled = group.value(QStringLiteral("date_delete")).toInt() > 0;
+
+        if (group.contains(QStringLiteral("users"))) {
+            const QJsonArray usersArr = group.value(QStringLiteral("users")).toArray();
+            for (const QJsonValue &u : usersArr) {
+                const QString uid = u.toString();
+                if (!uid.isEmpty() && !info.userIds.contains(uid))
+                    info.userIds.append(uid);
+            }
+        } else if (m_userGroups.contains(id)) {
+            info.userIds = m_userGroups.value(id).userIds;
+        }
+        info.userCount = qMax(info.userCount, static_cast<int>(info.userIds.size()));
+
+        const QJsonObject prefs = group.value(QStringLiteral("prefs")).toObject();
+        const auto collectChannels = [&info](const QJsonArray &arr) {
+            for (const QJsonValue &val : arr) {
+                const QString cid = val.toString();
+                if (!cid.isEmpty() && !info.channelIds.contains(cid))
+                    info.channelIds.append(cid);
+            }
+        };
+        collectChannels(prefs.value(QStringLiteral("channels")).toArray());
+        collectChannels(prefs.value(QStringLiteral("groups")).toArray());
+
+        parsed.insert(id, info);
     }
-    if (names != m_userGroups) {
-        m_userGroups.swap(names);
+    if (parsed != m_userGroups) {
+        m_userGroups.swap(parsed);
         emit userGroupsChanged();
     }
+}
+
+void ChatsModel::setUserGroupUsers(const QString &groupId, const QStringList &userIds)
+{
+    if (groupId.isEmpty())
+        return;
+    UserGroupInfo &info = m_userGroups[groupId];
+    if (info.id.isEmpty())
+        info.id = groupId;
+    QStringList deduped;
+    deduped.reserve(userIds.size());
+    for (const QString &uid : userIds) {
+        if (!uid.isEmpty() && !deduped.contains(uid))
+            deduped.append(uid);
+    }
+    const int newCount = qMax(info.userCount, static_cast<int>(deduped.size()));
+    if (info.userIds != deduped || info.userCount != newCount) {
+        info.userIds = deduped;
+        info.userCount = newCount;
+        emit userGroupsChanged();
+    }
+}
+
+void ChatsModel::setUserGroupChannelMeta(const QString &channelId, const QString &name,
+                                         bool isPrivate, const QString &purpose, int memberCount)
+{
+    if (channelId.isEmpty() || name.isEmpty())
+        return;
+    const UserGroupChannelMeta meta{name, purpose, isPrivate, memberCount};
+    if (m_userGroupChannelMeta.value(channelId) != meta) {
+        m_userGroupChannelMeta.insert(channelId, meta);
+        emit userGroupsChanged();
+    }
+}
+
+QVariantMap ChatsModel::userGroupDetails(const QString &id)
+{
+    QVariantMap out;
+    out.insert(QStringLiteral("id"), id);
+    const auto it = m_userGroups.constFind(id);
+    if (it == m_userGroups.constEnd()) {
+        out.insert(QStringLiteral("found"), false);
+        out.insert(QStringLiteral("name"), id);
+        out.insert(QStringLiteral("handle"), QString());
+        out.insert(QStringLiteral("description"), QString());
+        out.insert(QStringLiteral("disabled"), false);
+        out.insert(QStringLiteral("userCount"), 0);
+        out.insert(QStringLiteral("members"), QVariantList());
+        out.insert(QStringLiteral("channels"), QVariantList());
+        return out;
+    }
+
+    const UserGroupInfo &info = it.value();
+    out.insert(QStringLiteral("found"), true);
+    out.insert(QStringLiteral("name"), !info.name.isEmpty() ? info.name : info.handle);
+    out.insert(QStringLiteral("handle"), info.handle);
+    out.insert(QStringLiteral("description"), info.description);
+    out.insert(QStringLiteral("disabled"), info.disabled);
+    out.insert(QStringLiteral("userCount"), qMax(info.userCount, static_cast<int>(info.userIds.size())));
+
+    QVariantList members;
+    members.reserve(info.userIds.size());
+    for (const QString &uid : info.userIds) {
+        QPointer<SlackUser> user = m_networkUsers ? m_networkUsers->user(uid) : QPointer<SlackUser>();
+        if (!user && m_networkUsers) {
+            m_networkUsers->createAndRequestInfo(uid);
+            user = m_networkUsers->user(uid);
+        }
+        QVariantMap m;
+        m.insert(QStringLiteral("userId"), uid);
+        m.insert(QStringLiteral("user"), QVariant::fromValue(user.data()));
+        const QString fullName = user ? user->fullName().trimmed() : QString();
+        const QString username = user ? user->username().trimmed() : QString();
+        m.insert(QStringLiteral("displayName"), !fullName.isEmpty() ? fullName : (!username.isEmpty() ? username : uid));
+        m.insert(QStringLiteral("username"), username);
+        const QString title = user ? user->profileDetails().value(QStringLiteral("title")).toString().trimmed() : QString();
+        m.insert(QStringLiteral("title"), title);
+        m.insert(QStringLiteral("statusEmoji"), user ? user->statusEmoji() : QString());
+        m.insert(QStringLiteral("isBot"), user ? user->isBot() : false);
+        members.append(m);
+    }
+    std::sort(members.begin(), members.end(), [](const QVariant &a, const QVariant &b) {
+        return a.toMap().value(QStringLiteral("displayName")).toString()
+            .compare(b.toMap().value(QStringLiteral("displayName")).toString(), Qt::CaseInsensitive) < 0;
+    });
+    out.insert(QStringLiteral("members"), members);
+
+    QVariantList channels;
+    channels.reserve(info.channelIds.size());
+    for (const QString &cid : info.channelIds) {
+        QVariantMap ch;
+        ch.insert(QStringLiteral("id"), cid);
+        if (Chat *chat = m_chats.value(cid, nullptr)) {
+            const QString chName = !chat->readableName.isEmpty() ? chat->readableName : chat->name;
+            ch.insert(QStringLiteral("name"), !chName.isEmpty() ? chName : cid);
+            ch.insert(QStringLiteral("isPrivate"), chat->isPrivate || chat->type == Group);
+            ch.insert(QStringLiteral("purpose"), chat->purpose.trimmed());
+            ch.insert(QStringLiteral("memberCount"), chat->memberCount);
+            ch.insert(QStringLiteral("joined"), chat->isOpen);
+        } else if (m_userGroupChannelMeta.contains(cid)) {
+            const UserGroupChannelMeta &meta = m_userGroupChannelMeta.value(cid);
+            ch.insert(QStringLiteral("name"), meta.name);
+            ch.insert(QStringLiteral("isPrivate"), meta.isPrivate);
+            ch.insert(QStringLiteral("purpose"), meta.purpose);
+            ch.insert(QStringLiteral("memberCount"), meta.memberCount);
+            ch.insert(QStringLiteral("joined"), false);
+        } else {
+            ch.insert(QStringLiteral("name"), cid);
+            ch.insert(QStringLiteral("isPrivate"), cid.startsWith(QLatin1Char('G')));
+            ch.insert(QStringLiteral("purpose"), QString());
+            ch.insert(QStringLiteral("memberCount"), -1);
+            ch.insert(QStringLiteral("joined"), false);
+        }
+        channels.append(ch);
+    }
+    std::sort(channels.begin(), channels.end(), [](const QVariant &a, const QVariant &b) {
+        return a.toMap().value(QStringLiteral("name")).toString()
+            .compare(b.toMap().value(QStringLiteral("name")).toString(), Qt::CaseInsensitive) < 0;
+    });
+    out.insert(QStringLiteral("channels"), channels);
+
+    return out;
 }
 
 void ChatsModel::rebuildRowIndex()

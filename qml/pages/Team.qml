@@ -76,6 +76,10 @@ Page {
             if (teamId === teamRoot.workspaceId)
                 pageStack.loadChannel(channel)
         }
+        function onMessageJumpRequested(teamId, channel, messageTs, threadTs) {
+            if (teamId === teamRoot.workspaceId)
+                pageStack.loadChannelAndJump(channel, messageTs, threadTs)
+        }
         function onChannelJoined(teamId, channelId) {
             if (teamRoot.workspaceId == teamId) {
                 var _chat = slackClient.getChannel(teamRoot.workspaceId, channelId);
@@ -129,6 +133,8 @@ Page {
             asynchronous: true
             sourceComponent: Channel {}
             property Chat _channel: null
+            property string _pendingJumpTs: ""
+            property string _pendingJumpThreadTs: ""
 
             function loadChannel(channel) {
                 if (!channel) {
@@ -150,6 +156,27 @@ Page {
                 }
             }
 
+            function loadChannelAndJump(channel, messageTs, threadTs) {
+                if (!channel) {
+                    console.warn("Passed NULL channel for jump")
+                    return
+                }
+                if (_channel && _channel.id === channel.id && pageStack.item != null) {
+                    pageStack.item.jumpToMessage(messageTs, threadTs)
+                    return
+                }
+                navigationState.selectChannel(teamRoot.workspaceId, channel.id)
+                _channel = channel
+                if (pageStack.item != null) {
+                    pageStack.item.prepareJump(messageTs, threadTs)
+                    pageStack.item.channel = _channel
+                } else {
+                    _pendingJumpTs = messageTs
+                    _pendingJumpThreadTs = threadTs
+                    pageStack.active = true
+                }
+            }
+
             BusyIndicator {
                 id: loaderIndicator
                 visible: teamRoot.visible && (pageStack.status !== Loader.Ready || teamRoot.loadingData)
@@ -157,7 +184,11 @@ Page {
                 anchors.centerIn: parent
             }
             onLoaded: {
-                //console.log("loaded", item.objectName)
+                if (_pendingJumpTs.length > 0) {
+                    item.prepareJump(_pendingJumpTs, _pendingJumpThreadTs)
+                    _pendingJumpTs = ""
+                    _pendingJumpThreadTs = ""
+                }
                 item.channel = _channel
                 console.timeEnd("switching_channel")
                 console.log("Loaded", item.channel.name)

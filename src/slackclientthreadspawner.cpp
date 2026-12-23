@@ -1,10 +1,12 @@
 #include <QLoggingCategory>
+#include <QRegularExpression>
 #include <algorithm>
 #include <QtMultimedia/QMediaPlayer>
 #include <QDesktopServices>
 #include <QTemporaryFile>
 
 #include "slackclientthreadspawner.h"
+#include "navigationstate.h"
 #include "slacksecurity.h"
 #include "teaminfo.h"
 #include "searchmessagesmodel.h"
@@ -31,6 +33,23 @@ SlackClientThreadSpawner::SlackClientThreadSpawner(QObject *parent) :
             this, [this](const QString &title, const QString &message, const QString &details) {
         showError(title, message, details);
         emit accessTokenFail(QString());
+    });
+    m_searchHistory = SlackConfig::instance()->searchHistory();
+    m_searchResultsModel = new SearchMessagesModel(this, nullptr, QStringLiteral("SEARCH"));
+    QQmlEngine::setObjectOwnership(m_searchResultsModel, QQmlEngine::CppOwnership);
+    connect(m_searchResultsModel, &SearchMessagesModel::fetchMoreData,
+            this, [this](const QString &query, int page) {
+        if (m_activeSearchScope == AllWorkspaces) {
+            return;
+        }
+        SlackTeamClient *client = slackClient(m_activeSearchTeamId);
+        if (client == nullptr) {
+            return;
+        }
+        QMetaObject::invokeMethod(client, "searchMessages", Qt::QueuedConnection,
+                                  Q_ARG(QString, query),
+                                  Q_ARG(int, page),
+                                  Q_ARG(quint64, m_searchGeneration));
     });
     qCDebug(lcSlackClientThreadSpawner) << "build time" << m_buildTime;
 }
@@ -94,6 +113,103 @@ QString SlackClientThreadSpawner::lastTeam() const
     return m_lastTeam;
 }
 
+QStringList SlackClientThreadSpawner::searchHistory() const
+{
+    return m_searchHistory;
+}
+
+int SlackClientThreadSpawner::searchScope() const
+{
+    return m_searchScope;
+}
+
+void SlackClientThreadSpawner::setSearchScope(int scope)
+{
+    if (scope < CurrentWorkspace || scope > DirectMessages) {
+        scope = CurrentWorkspace;
+    }
+    if (m_searchScope == scope) {
+        return;
+    }
+    m_searchScope = scope;
+    emit searchScopeChanged();
+}
+
+MessageListModel *SlackClientThreadSpawner::searchResultsModel() const
+{
+    return m_searchResultsModel;
+}
+
+void SlackClientThreadSpawner::recordSearchHistory(const QString &query)
+{
+    const QString cleaned = query.trimmed();
+    if (cleaned.isEmpty()) {
+        return;
+    }
+    for (int i = m_searchHistory.size() - 1; i >= 0; --i) {
+        if (m_searchHistory.at(i).compare(cleaned, Qt::CaseInsensitive) == 0) {
+            m_searchHistory.removeAt(i);
+        }
+    }
+    m_searchHistory.prepend(cleaned);
+    constexpr int kMaxSearchHistory = 20;
+    while (m_searchHistory.size() > kMaxSearchHistory) {
+        m_searchHistory.removeLast();
+    }
+    SlackConfig::instance()->setSearchHistory(m_searchHistory);
+    emit searchHistoryChanged();
+}
+
+void SlackClientThreadSpawner::removeSearchHistoryItem(const QString &query)
+{
+    if (m_searchHistory.removeAll(query) > 0) {
+        SlackConfig::instance()->setSearchHistory(m_searchHistory);
+        emit searchHistoryChanged();
+    }
+}
+
+void SlackClientThreadSpawner::clearSearchHistory()
+{
+    if (m_searchHistory.isEmpty()) {
+        return;
+    }
+    m_searchHistory.clear();
+    SlackConfig::instance()->setSearchHistory(m_searchHistory);
+    emit searchHistoryChanged();
+}
+
+QString SlackClientThreadSpawner::buildScopedQuery(const QString &teamId, const QString &rawQuery,
+                                                   SearchScope scope, const QString &channelId) const
+{
+    const QString trimmed = rawQuery.trimmed();
+    if (trimmed.isEmpty()) {
+        return trimmed;
+    }
+    if (scope == CurrentChannel && !channelId.isEmpty()) {
+        static const QRegularExpression hasInModifier(QStringLiteral("(?:^|\\s)in:"),
+                                                      QRegularExpression::CaseInsensitiveOption);
+        if (!hasInModifier.match(trimmed).hasMatch()) {
+            SlackTeamClient *client = nullptr;
+            {
+                QMutexLocker lock(&m_teamsMutex);
+                client = m_knownTeams.value(teamId, nullptr);
+            }
+            Chat *chat = client ? client->getChannel(channelId) : nullptr;
+            if (chat != nullptr && chat->type == ChatsModel::Conversation && !chat->user.isEmpty()) {
+                return trimmed + QStringLiteral(" in:<@") + chat->user + QLatin1Char('>');
+            }
+            return trimmed + QStringLiteral(" in:<#") + channelId + QLatin1Char('>');
+        }
+    } else if (scope == DirectMessages) {
+        static const QRegularExpression hasDmModifier(QStringLiteral("(?:^|\\s)is:dm(?:\\s|$)"),
+                                                      QRegularExpression::CaseInsensitiveOption);
+        if (!hasDmModifier.match(trimmed).hasMatch()) {
+            return trimmed + QStringLiteral(" is:dm");
+        }
+    }
+    return trimmed;
+}
+
 bool SlackClientThreadSpawner::isOnline()
 {
     return slackClient(m_lastTeam) ? slackClient(m_lastTeam)->isOnline() : false;
@@ -130,16 +246,74 @@ void SlackClientThreadSpawner::setActiveWindow(const QString& teamId, const QStr
 
 void SlackClientThreadSpawner::searchMessages(const QString &teamId, const QString &searchString, int page)
 {
-    SlackTeamClient* _slackClient = slackClient(teamId);
+    Q_UNUSED(page);
+    searchMessagesWithScope(teamId, searchString, m_searchScope, NavigationState::instance().currentChannelId());
+}
+
+void SlackClientThreadSpawner::searchMessagesWithScope(const QString &teamId, const QString &searchString,
+                                                       int scope, const QString &channelId)
+{
+    const QString trimmed = searchString.trimmed();
+    if (trimmed.isEmpty() || m_searchResultsModel == nullptr) {
+        return;
+    }
+
+    int effectiveScope = (scope >= CurrentWorkspace && scope <= DirectMessages) ? scope : CurrentWorkspace;
+    if (effectiveScope == CurrentChannel && channelId.isEmpty()) {
+        effectiveScope = CurrentWorkspace;
+    }
+    setSearchScope(effectiveScope);
+    recordSearchHistory(trimmed);
+
+    ++m_searchGeneration;
+    m_searchResultsModel->setSearchQuery(QString());
+    m_searchResultsModel->clear();
+    m_activeSearchDisplayQuery = trimmed;
+    m_activeSearchScope = effectiveScope;
+    m_activeSearchTotal = 0;
+    m_activeSearchTeamId = teamId;
+
+    if (effectiveScope == AllWorkspaces) {
+        QList<SlackTeamClient *> clients;
+        {
+            QMutexLocker lock(&m_teamsMutex);
+            for (SlackTeamClient *client : m_knownTeams.values()) {
+                if (client != nullptr && !client->teamInfo()->teamToken().isEmpty()) {
+                    clients.append(client);
+                }
+            }
+        }
+        if (clients.isEmpty()) {
+            return;
+        }
+        m_searchResultsModel->setPaginationEnabled(false);
+        m_searchResultsModel->setSearchQuery(trimmed);
+        m_activeScopedQuery = trimmed;
+        m_pendingSearchResponses = clients.size();
+        emit searchStarted();
+        for (SlackTeamClient *client : clients) {
+            QMetaObject::invokeMethod(client, "searchMessages", Qt::QueuedConnection,
+                                      Q_ARG(QString, trimmed),
+                                      Q_ARG(int, 1),
+                                      Q_ARG(quint64, m_searchGeneration));
+        }
+        return;
+    }
+
+    SlackTeamClient *_slackClient = slackClient(teamId);
     if (_slackClient == nullptr) {
         return;
     }
-    //cleanup previous search
-    _slackClient->teamInfo()->searches()->setSearchQuery("");
+    const QString scopedQuery = buildScopedQuery(teamId, trimmed, static_cast<SearchScope>(effectiveScope), channelId);
+    m_searchResultsModel->setPaginationEnabled(true);
+    m_searchResultsModel->setSearchQuery(scopedQuery);
+    m_activeScopedQuery = scopedQuery;
+    m_pendingSearchResponses = 1;
     emit searchStarted();
     QMetaObject::invokeMethod(_slackClient, "searchMessages", Qt::QueuedConnection,
-                              Q_ARG(QString, searchString),
-                              Q_ARG(int, page));
+                              Q_ARG(QString, scopedQuery),
+                              Q_ARG(int, 1),
+                              Q_ARG(quint64, m_searchGeneration));
 }
 
 QStringList SlackClientThreadSpawner::getNickSuggestions(const QString& teamId, const QString &currentText, const int cursorPosition)
@@ -340,6 +514,175 @@ void SlackClientThreadSpawner::openChannelMention(const QString &teamId, const Q
         emit channelOpenRequested(teamId, channel);
     else
         joinChannel(teamId, channelId);
+}
+
+QVariantMap SlackClientThreadSpawner::userGroupDetails(const QString &teamId, const QString &userGroupId)
+{
+    ChatsModel *chats = chatsModel(teamId);
+    if (chats == nullptr || userGroupId.isEmpty()) {
+        return {};
+    }
+    return chats->userGroupDetails(userGroupId);
+}
+
+void SlackClientThreadSpawner::requestUserGroupDetails(const QString &teamId, const QString &userGroupId)
+{
+    SlackTeamClient *client = slackClient(teamId);
+    ChatsModel *chats = chatsModel(teamId);
+    if (client == nullptr || chats == nullptr || userGroupId.isEmpty()) {
+        emit userGroupDetailsLoaded(teamId, userGroupId);
+        return;
+    }
+    const bool refreshGroups = !chats->hasUserGroup(userGroupId);
+    QStringList missingChannelIds;
+    for (const QString &cid : chats->userGroupChannelIds(userGroupId)) {
+        if (!chats->hasChannel(cid) && !chats->hasUserGroupChannelMeta(cid)) {
+            missingChannelIds.append(cid);
+        }
+    }
+    QMetaObject::invokeMethod(client, "requestUserGroupDetails", Qt::QueuedConnection,
+                              Q_ARG(QString, userGroupId),
+                              Q_ARG(bool, refreshGroups),
+                              Q_ARG(QStringList, missingChannelIds));
+}
+
+QString SlackClientThreadSpawner::teamDomain(const QString &teamId)
+{
+    SlackTeamClient *client = slackClient(teamId);
+    return (client && client->teamInfo()) ? client->teamInfo()->domain() : QString();
+}
+
+QVariantMap SlackClientThreadSpawner::userPreferences(const QString &teamId) const
+{
+    if (teamId.isEmpty()) {
+        return {};
+    }
+    if (!m_userPrefs.contains(teamId)) {
+        QVariantMap stored;
+        QSettings settings;
+        settings.beginGroup(teamId);
+        settings.beginGroup(QStringLiteral("userPrefs"));
+        for (const QString &key : settings.childKeys()) {
+            stored.insert(key, settings.value(key));
+        }
+        settings.endGroup();
+        settings.endGroup();
+        m_userPrefs.insert(teamId, stored);
+    }
+    return m_userPrefs.value(teamId);
+}
+
+void SlackClientThreadSpawner::requestUserPreferences(const QString &teamId)
+{
+    SlackTeamClient *client = slackClient(teamId);
+    if (client == nullptr) {
+        emit userPreferencesChanged(teamId, userPreferences(teamId), false);
+        return;
+    }
+    QMetaObject::invokeMethod(client, "requestUserPreferences", Qt::QueuedConnection);
+}
+
+void SlackClientThreadSpawner::setUserPreference(const QString &teamId, const QString &key, const QVariant &value)
+{
+    if (teamId.isEmpty() || key.isEmpty()) {
+        return;
+    }
+    QVariantMap current = userPreferences(teamId);
+    current.insert(key, value);
+    m_userPrefs.insert(teamId, current);
+
+    QSettings settings;
+    settings.beginGroup(teamId);
+    settings.beginGroup(QStringLiteral("userPrefs"));
+    settings.setValue(key, value);
+    settings.endGroup();
+    settings.endGroup();
+
+    emit userPreferencesChanged(teamId, current, m_userPrefsSynced.contains(teamId));
+
+    if (SlackTeamClient *client = slackClient(teamId)) {
+        QMetaObject::invokeMethod(client, "setUserPreference", Qt::QueuedConnection,
+                                  Q_ARG(QString, key),
+                                  Q_ARG(QVariant, value));
+    }
+}
+
+void SlackClientThreadSpawner::onUserPreferencesLoaded(const QString &teamId, const QVariantMap &prefs, bool syncedFromSlack)
+{
+    if (teamId.isEmpty()) {
+        return;
+    }
+    QVariantMap merged = userPreferences(teamId);
+    if (syncedFromSlack && !prefs.isEmpty()) {
+        m_userPrefsSynced.insert(teamId);
+        static const QStringList trackedKeys = {
+            QStringLiteral("highlight_words"),
+            QStringLiteral("mute_sounds"),
+            QStringLiteral("dnd_enabled"),
+            QStringLiteral("dnd_start_hour"),
+            QStringLiteral("dnd_end_hour"),
+            QStringLiteral("time24"),
+            QStringLiteral("display_real_names_override"),
+            QStringLiteral("show_typing"),
+            QStringLiteral("expand_inline_imgs"),
+            QStringLiteral("expand_non_media_attachments"),
+            QStringLiteral("mark_msgs_read_immediately"),
+            QStringLiteral("start_scroll_at_oldest"),
+            QStringLiteral("sidebar_behavior"),
+            QStringLiteral("all_unreads_sort_order"),
+            QStringLiteral("locale"),
+            QStringLiteral("enter_is_special_in_tbt"),
+            QStringLiteral("push_everything"),
+            QStringLiteral("push_dm_alert")
+        };
+        QSettings settings;
+        settings.beginGroup(teamId);
+        settings.beginGroup(QStringLiteral("userPrefs"));
+        for (const QString &key : trackedKeys) {
+            if (prefs.contains(key)) {
+                merged.insert(key, prefs.value(key));
+                settings.setValue(key, prefs.value(key));
+            }
+        }
+        settings.endGroup();
+        settings.endGroup();
+        m_userPrefs.insert(teamId, merged);
+    }
+    emit userPreferencesChanged(teamId, merged, syncedFromSlack || m_userPrefsSynced.contains(teamId));
+}
+
+void SlackClientThreadSpawner::openSearchResult(const QString &teamId, const QString &channelId,
+                                                const QString &messageTs, const QString &threadTs)
+{
+    if (teamId.isEmpty() || channelId.isEmpty()) {
+        return;
+    }
+    if (Chat *channel = getChannel(teamId, channelId)) {
+        emit messageJumpRequested(teamId, channel, messageTs, threadTs);
+        return;
+    }
+    const QString key = teamId + QLatin1Char('|') + channelId;
+    m_pendingJumps.insert(key, PendingJump{messageTs, threadTs});
+    if (NavigationState::instance().teamId() != teamId) {
+        emit workspaceSwitchRequested(teamId);
+    }
+    if (channelId.startsWith(QLatin1Char('D')) || channelId.startsWith(QLatin1Char('G'))) {
+        openChat(teamId, QStringList(), channelId);
+    } else {
+        joinChannel(teamId, channelId);
+    }
+}
+
+void SlackClientThreadSpawner::loadMessagesAround(const QString &teamId, const QString &channelId,
+                                                  const QString &targetTs)
+{
+    SlackTeamClient *_slackClient = slackClient(teamId);
+    if (_slackClient == nullptr) {
+        return;
+    }
+    QMetaObject::invokeMethod(_slackClient, "loadMessagesAround", Qt::QueuedConnection,
+                              Q_ARG(QString, channelId),
+                              Q_ARG(QString, targetTs));
 }
 
 void SlackClientThreadSpawner::dumpChannel(const QString &teamId, const QString &channelId)
@@ -757,12 +1100,39 @@ void SlackClientThreadSpawner::sendUserTyping(const QString &teamId, const QStri
 
 void SlackClientThreadSpawner::updateUserInfo(const QString &teamId, SlackUser *user)
 {
-    SlackTeamClient* _slackClient = slackClient(teamId);
+    if (user == nullptr) {
+        return;
+    }
+    QVariantMap fields;
+    fields.insert(QStringLiteral("first_name"), user->firstName());
+    fields.insert(QStringLiteral("last_name"), user->lastName());
+    fields.insert(QStringLiteral("email"), user->email());
+    fields.insert(QStringLiteral("status_text"), user->status());
+    fields.insert(QStringLiteral("status_emoji"), user->statusEmoji());
+    updateUserProfile(teamId, fields);
+}
+
+void SlackClientThreadSpawner::updateUserProfile(const QString &teamId, const QVariantMap &profileFields)
+{
+    SlackTeamClient *_slackClient = slackClient(teamId);
     if (_slackClient == nullptr) {
         return;
     }
-    QMetaObject::invokeMethod(_slackClient, "updateUserInfo", Qt::QueuedConnection,
-                              Q_ARG(SlackUser*, user));
+    QMetaObject::invokeMethod(_slackClient, "updateUserProfile", Qt::QueuedConnection,
+                              Q_ARG(QVariantMap, profileFields));
+}
+
+void SlackClientThreadSpawner::updateUserStatus(const QString &teamId, const QString &statusText,
+                                                const QString &statusEmoji, qint64 expiration)
+{
+    SlackTeamClient *_slackClient = slackClient(teamId);
+    if (_slackClient == nullptr) {
+        return;
+    }
+    QMetaObject::invokeMethod(_slackClient, "updateUserStatus", Qt::QueuedConnection,
+                              Q_ARG(QString, statusText),
+                              Q_ARG(QString, statusEmoji),
+                              Q_ARG(qint64, expiration));
 }
 
 void SlackClientThreadSpawner::updateUserAvatar(const QString &teamId, const QString &filePath, int cropSide, int cropX, int cropY)
@@ -914,7 +1284,15 @@ void SlackClientThreadSpawner::onChannelJoined(Chat* chat)
     connect(chat->messagesModel.data(), &MessageListModel::fetchMoreMessages,
             _slackClient, &SlackTeamClient::loadMessages,
             static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::UniqueConnection));
-    emit channelJoined(_slackClient->teamInfo()->teamId(), channelId);
+    const QString teamId = _slackClient->teamInfo()->teamId();
+    emit channelJoined(teamId, channelId);
+    const QString jumpKey = teamId + QLatin1Char('|') + channelId;
+    if (m_pendingJumps.contains(jumpKey)) {
+        const PendingJump jump = m_pendingJumps.take(jumpKey);
+        if (Chat *resolved = _chatsModel->chat(channelId)) {
+            emit messageJumpRequested(teamId, resolved, jump.messageTs, jump.threadTs);
+        }
+    }
 }
 
 void SlackClientThreadSpawner::onChannelLeft(const QString &channelId)
@@ -937,33 +1315,61 @@ void SlackClientThreadSpawner::onChannelLeft(const QString &channelId)
 }
 
 void SlackClientThreadSpawner::onSearchMessagesReceived(const QJsonArray& messages, int total,
-                                                        const QString& query, int page, int pages)
+                                                        const QString& query, int page, int pages,
+                                                        quint64 generation)
 {
-    qCDebug(lcSlackClientThreadSpawner) << "onSearchMessagesReceived thread" << QThread::currentThreadId();
+    Q_UNUSED(query);
+    qCDebug(lcSlackClientThreadSpawner) << "onSearchMessagesReceived thread" << QThread::currentThreadId()
+                                        << "gen" << generation << "active" << m_searchGeneration;
+    if (generation != 0 && generation != m_searchGeneration) {
+        return;
+    }
+    if (m_searchResultsModel == nullptr) {
+        return;
+    }
     SlackTeamClient* _slackClient = static_cast<SlackTeamClient*>(sender());
+    if (_slackClient == nullptr) {
+        return;
+    }
 
     TeamInfo* teamInfo = _slackClient->teamInfo();
-    ChatsModel* _chatsModel = teamInfo->chats();
+    ChatsModel* _chatsModel = teamInfo ? teamInfo->chats() : nullptr;
+    UsersModel* _usersModel = teamInfo ? teamInfo->users() : nullptr;
+    if (_usersModel != nullptr) {
+        connect(_usersModel, &UsersModel::dataChanged,
+                m_searchResultsModel, &MessageListModel::usersModelChanged,
+                Qt::UniqueConnection);
+    }
 
-    if (_chatsModel == nullptr) {
-        qCWarning(lcSlackClientThreadSpawner) << "No chats";
+    const QString responseTeamId = teamInfo ? teamInfo->teamId() : QString();
+    if (m_activeSearchScope == AllWorkspaces) {
+        m_activeSearchTotal += total;
+        const QString teamPrefix = (teamInfo && !teamInfo->name().isEmpty())
+                                       ? teamInfo->name()
+                                       : responseTeamId;
+        m_searchResultsModel->addSearchMessages(messages, page, _chatsModel, _usersModel,
+                                                responseTeamId, teamPrefix, true);
+        m_pendingSearchResponses = qMax(0, m_pendingSearchResponses - 1);
+        qCDebug(lcSlackClientThreadSpawner) << "multi-workspace search ready, pending:" << m_pendingSearchResponses
+                                            << "total:" << m_activeSearchTotal;
+        emit searchResultsReady(m_activeSearchDisplayQuery, 1, 1, m_activeSearchTeamId,
+                                m_activeSearchScope, m_activeSearchTotal, m_pendingSearchResponses > 0);
         return;
     }
-    SearchMessagesModel* _searchMessages = teamInfo->searches();
 
-    if (_searchMessages->searchQuery() != query) { //new query, cleanup
-        _searchMessages->setSearchQuery(query);
-        _searchMessages->clear();
-        _searchMessages->preallocateTotal(total);
+    if (page == 1) {
+        m_activeSearchTotal = total;
+        m_searchResultsModel->preallocateTotal(total);
     }
-    if (_searchMessages->searchPagesRetrieved().contains(page)) {
-        // page for query already retrieved
-        return;
+    if (!m_searchResultsModel->searchPagesRetrieved().contains(page)) {
+        m_searchResultsModel->addSearchMessages(messages, page, _chatsModel, _usersModel,
+                                                responseTeamId, QString(), false);
     }
-    _searchMessages->addSearchMessages(messages, page);
+    m_pendingSearchResponses = 0;
 
-    qCDebug(lcSlackClientThreadSpawner) << "search ready" << page << pages;
-    emit searchResultsReady(query, page, pages, teamInfo->teamId());
+    qCDebug(lcSlackClientThreadSpawner) << "search ready" << page << pages << "total:" << m_activeSearchTotal;
+    emit searchResultsReady(m_activeSearchDisplayQuery, page, pages, responseTeamId,
+                            m_activeSearchScope, m_activeSearchTotal, false);
 }
 
 void SlackClientThreadSpawner::openChat(const QString& teamId, const QStringList &userIds, const QString &channelId)
@@ -1045,6 +1451,8 @@ SlackTeamClient* SlackClientThreadSpawner::createNewClientInstance(const QString
     connect(_slackClient, &SlackTeamClient::conversationMembersChanged, this, &SlackClientThreadSpawner::onConversationMembersChanged, Qt::QueuedConnection);
     connect(_slackClient, &SlackTeamClient::usersPresenceChanged, this, &SlackClientThreadSpawner::onUsersPresenceChanged, Qt::QueuedConnection);
     connect(_slackClient, &SlackTeamClient::badgeCountsUpdated, this, &SlackClientThreadSpawner::badgeCountsUpdated, Qt::QueuedConnection);
+    connect(_slackClient, &SlackTeamClient::userGroupDetailsLoaded, this, &SlackClientThreadSpawner::userGroupDetailsLoaded, Qt::QueuedConnection);
+    connect(_slackClient, &SlackTeamClient::userPreferencesLoaded, this, &SlackClientThreadSpawner::onUserPreferencesLoaded, Qt::QueuedConnection);
     connect(_slackClient, &SlackTeamClient::error, this, &SlackClientThreadSpawner::error, Qt::QueuedConnection);
 
     return _slackClient;
@@ -1278,6 +1686,18 @@ void SlackClientThreadSpawner::onConversationsDataChanged(const QList<Chat*>& ch
     }
     if (hasOpenChats) {
         emit channelCountersUpdated(_teamInfo->teamId(), QString(), 0, 0);
+    }
+    if (!m_pendingJumps.isEmpty()) {
+        const QString teamId = _teamInfo->teamId();
+        for (Chat *chat : chats) {
+            const QString jumpKey = teamId + QLatin1Char('|') + chat->id;
+            if (m_pendingJumps.contains(jumpKey)) {
+                const PendingJump jump = m_pendingJumps.take(jumpKey);
+                if (Chat *resolved = chModel->chat(chat->id)) {
+                    emit messageJumpRequested(teamId, resolved, jump.messageTs, jump.threadTs);
+                }
+            }
+        }
     }
     if (last) {
         if (_teamInfo->lastChannel().isEmpty()) {

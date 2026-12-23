@@ -82,7 +82,7 @@ signals:
     // signals to main thread
     void messageReceived(Message* message);
     void messagesReceived(const QString &channelId, const QList<Message*>& messages, bool hasMore, const QString &threadTs);
-    void searchMessagesReceived(const QJsonArray& matches, int total, const QString& query, int page, int pages);
+    void searchMessagesReceived(const QJsonArray& matches, int total, const QString& query, int page, int pages, quint64 generation);
     void messageUpdated(Message* message, bool replace = true);
     void messageDeleted(const QString& channelId, quint64 ts);
     void error(QJsonObject err);
@@ -117,6 +117,9 @@ signals:
     void conversationsDataChanged(const QList<Chat*>& chats, bool last);
     void conversationMembersChanged(const QString &channelId, const QStringList& members, bool last);
     void badgeCountsUpdated(const QString &teamId, int unreadActivity, int unreadMentions);
+    void userGroupDetailsLoaded(const QString &teamId, const QString &userGroupId);
+    void userPreferencesLoaded(const QString &teamId, const QVariantMap &prefs, bool syncedFromSlack);
+    void userPreferenceUpdated(const QString &teamId, const QString &key, const QVariant &value, bool ok);
 
 public slots:
     void startConnections();
@@ -127,9 +130,10 @@ public slots:
     void requestMessagePermalink(const QString &channelId, const QString &ts);
     void addReaction(const QString &channelId, const QString& ts, const QString &reaction);
 
-    void searchMessages(const QString& searchString, int page =  1);
+    void searchMessages(const QString& searchString, int page = 1, quint64 generation = 0);
     void loadMessages(const QString& channelId, const QString &latest = "",
                       const QString &oldest = "", const QString &threadTs = "");
+    void loadMessagesAround(const QString &channelId, const QString &targetTs);
     void postMessage(const QString& channelId, QString content, const QString &thread_ts = QString(),
                      const QString &blocksJson = QString(), const QString &accentColor = QString());
     void updateMessage(const QString& channelId, QString content, const QString& slackTs,
@@ -167,6 +171,10 @@ public slots:
     void requestUserInfo(SlackUser* user);
     void requestUserInfoById(const QString& userId);
     void updateUserInfo(SlackUser* user);
+    void updateUserProfile(const QVariantMap &profileFields);
+    void updateUserStatus(const QString &statusText, const QString &statusEmoji, qint64 expiration = 0);
+    void requestUserPreferences();
+    void setUserPreference(const QString &key, const QVariant &value);
     void updateUserAvatar(const QString &filePath, int cropSide = 0, int cropX = 0, int cropY = 0);
     void setPresence(bool isAway);
     void setDnD(int minutes);
@@ -185,6 +193,8 @@ public slots:
     void requestSharedFileInfo(const QString &fileId);
     void requestChannelsInfo(const QString &channelId);
     void requestClientCounts();
+    void requestUserGroupDetails(const QString &userGroupId, bool refreshGroups,
+                                 const QStringList &missingChannelIds);
 
 private slots:
     void handleStartReply();

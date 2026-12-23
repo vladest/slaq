@@ -27,10 +27,99 @@ ListView {
     property bool markedReadInSession: false
     property int firstUnreadIndex: -1
     property Item selectingRow: null
+    property string pendingJumpTs: ""
+    property string pendingJumpThreadTs: ""
+    property bool jumpFetchRequested: false
+    property string highlightedTs: ""
 
     interactive: selectingRow === null
 
     property int lastCount: 0
+
+    Timer {
+        id: highlightClearTimer
+        interval: 2800
+        repeat: false
+        onTriggered: msgListView.highlightedTs = ""
+    }
+
+    function prepareJump(messageTs, threadTs) {
+        pendingJumpTs = messageTs || ""
+        pendingJumpThreadTs = threadTs || ""
+        jumpFetchRequested = false
+    }
+
+    function jumpToMessage(messageTs, threadTs) {
+        prepareJump(messageTs, threadTs)
+        tryCompleteJump()
+    }
+
+    function jumpToReply(replyTs) {
+        if (!replyTs || replyTs.length === 0)
+            return
+        pendingJumpTs = replyTs
+        pendingJumpThreadTs = ""
+        jumpFetchRequested = true // replies are fetched by createThread()
+        tryCompleteJump()
+    }
+
+    function tryCompleteJump() {
+        if (pendingJumpTs.length === 0 || model == null)
+            return
+        if (isReplies) {
+            const replyRow = model.rowForTimestamp(pendingJumpTs)
+            if (replyRow >= 0) {
+                const targetTs = pendingJumpTs
+                pendingJumpTs = ""
+                jumpFetchRequested = false
+                highlightedTs = targetTs
+                highlightClearTimer.restart()
+                positionViewAtIndex(replyRow, ListView.Center)
+                Qt.callLater(function() {
+                    if (msgListView.model) {
+                        const refreshed = msgListView.model.rowForTimestamp(targetTs)
+                        if (refreshed >= 0) {
+                            msgListView.positionViewAtIndex(refreshed, ListView.Center)
+                        }
+                    }
+                })
+            }
+            return
+        }
+        if (channelRoot.channel == null)
+            return
+        const isThreadReply = pendingJumpThreadTs.length > 0 && pendingJumpThreadTs !== pendingJumpTs
+        const lookupTs = isThreadReply ? pendingJumpThreadTs : pendingJumpTs
+        const row = model.rowForTimestamp(lookupTs)
+        if (row >= 0) {
+            const targetRow = row
+            const targetReplyTs = isThreadReply ? pendingJumpTs : ""
+            const replyThreadTs = isThreadReply ? pendingJumpThreadTs : ""
+            pendingJumpTs = ""
+            pendingJumpThreadTs = ""
+            jumpFetchRequested = false
+            highlightedTs = lookupTs
+            highlightClearTimer.restart()
+            positionViewAtIndex(targetRow, ListView.Center)
+            Qt.callLater(function() {
+                if (msgListView.model) {
+                    const refreshedRow = msgListView.model.rowForTimestamp(lookupTs)
+                    if (refreshedRow >= 0) {
+                        msgListView.positionViewAtIndex(refreshedRow, ListView.Center)
+                        if (replyThreadTs.length > 0) {
+                            channelRoot.openReplies(msgListView.model, refreshedRow, {
+                                "ThreadTs": replyThreadTs,
+                                "SlackTimestamp": replyThreadTs
+                            }, targetReplyTs)
+                        }
+                    }
+                }
+            })
+        } else if (!jumpFetchRequested) {
+            jumpFetchRequested = true
+            slackClient.loadMessagesAround(teamRoot.workspaceId, channelRoot.channel.id, lookupTs)
+        }
+    }
 
     function enterSelectionMode(rowItem) {
         if (!rowItem)
@@ -130,7 +219,7 @@ ListView {
     }
 
     function doMarkLatest() {
-        if (channelRoot.channel == null)
+        if (channelRoot.channel == null || !settings.markAsReadImmediately)
             return
         if (appActive && teamRoot.workspaceId === navigationState.teamId
                 && navigationState.currentChannelId === channelRoot.channel.id
@@ -155,6 +244,7 @@ ListView {
         inputEnabled = true
         updateFirstUnreadIndex()
         slackClient.loadMessages(teamRoot.workspaceId, channelRoot.channel.id)
+        tryCompleteJump()
     }
 
     Connections {
@@ -222,6 +312,7 @@ ListView {
                 msgListView.model = teamRoot.teamClient.currentChatsModel().messages(channelId)
                 inputEnabled = true
                 updateFirstUnreadIndex()
+                tryCompleteJump()
                 loadCompleted()
                 markLatest()
             }
@@ -244,6 +335,7 @@ ListView {
         isReplies: msgListView.isReplies
         messageInput: msgListView.messageInput
         firstUnreadIndex: msgListView.firstUnreadIndex
+        highlighted: msgListView.highlightedTs.length > 0 && model.SlackTimestamp === msgListView.highlightedTs
     }
 
     section {
@@ -261,6 +353,7 @@ ListView {
 
     onCountChanged: {
         updateFirstUnreadIndex()
+        tryCompleteJump()
         if (atBottom && count > 0) {
             markLatest()
         }

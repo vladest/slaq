@@ -1173,7 +1173,7 @@ void SlackTeamClient::handleTeamFilesReply()
     emit fileSharesReceived(_list, _total, _page, _pages);
 }
 
-void SlackTeamClient::searchMessages(const QString &searchString, int page)
+void SlackTeamClient::searchMessages(const QString &searchString, int page, quint64 generation)
 {
     DEBUG_BLOCK(lcSlackTeamClient);
 
@@ -1185,6 +1185,8 @@ void SlackTeamClient::searchMessages(const QString &searchString, int page)
     params.insert(QStringLiteral("page"), QString("%1").arg(page));
 
     QNetworkReply *reply = executeGet(QStringLiteral("search.messages"), params);
+    reply->setProperty("searchGeneration", QVariant::fromValue(generation));
+    reply->setProperty("searchQuery", searchString);
     connect(reply, &QNetworkReply::finished, this, &SlackTeamClient::handleSearchMessagesReply);
 }
 
@@ -1193,22 +1195,23 @@ void SlackTeamClient::handleSearchMessagesReply()
     DEBUG_BLOCK(lcSlackTeamClient);
 
     QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender());
+    const quint64 generation = reply ? reply->property("searchGeneration").toULongLong() : 0;
+    const QString requestedQuery = reply ? reply->property("searchQuery").toString() : QString();
     QJsonObject data = getResult(reply);
     reply->deleteLater();
 
     if (isError(data)) {
+        emit searchMessagesReceived(QJsonArray(), 0, requestedQuery, 1, 1, generation);
         return;
     }
 
     QString query = data.value(QStringLiteral("query")).toString();
     const QJsonObject& messages = data.value(QStringLiteral("messages")).toObject();
     const QJsonObject& paging = messages.value(QStringLiteral("paging")).toObject();
-    //qDebug().noquote() << "paging" << QJsonDocument(paging).toJson();
     int _total = messages.value(QStringLiteral("total")).toInt();
     int _page = paging.value(QStringLiteral("page")).toInt();
     int _pages = paging.value(QStringLiteral("pages")).toInt();
-    QJsonArray matches = messages.value(QStringLiteral("matches")).toArray();
-    emit searchMessagesReceived(messages.value(QStringLiteral("matches")).toArray(), _total, query, _page, _pages);
+    emit searchMessagesReceived(messages.value(QStringLiteral("matches")).toArray(), _total, query, _page, _pages, generation);
 }
 
 void SlackTeamClient::startClient()
@@ -1625,6 +1628,8 @@ void SlackTeamClient::requestUserGroups()
     const auto generation = ++m_userGroupRequest;
     QNetworkReply *reply = executeGet(QStringLiteral("usergroups.list"),
                                       {{QStringLiteral("include_disabled"), QStringLiteral("true")},
+                                       {QStringLiteral("include_users"), QStringLiteral("true")},
+                                       {QStringLiteral("include_count"), QStringLiteral("true")},
                                        {QStringLiteral("team_id"), m_teamInfo.teamId()}});
     connect(reply, &QNetworkReply::finished, this, [this, reply, generation] {
         const QJsonObject result = getResult(reply);
@@ -1638,6 +1643,82 @@ void SlackTeamClient::requestUserGroups()
                                       Qt::QueuedConnection);
         }
     });
+}
+
+void SlackTeamClient::requestUserGroupDetails(const QString &userGroupId, bool refreshGroups,
+                                              const QStringList &missingChannelIds)
+{
+    if (userGroupId.isEmpty()) {
+        return;
+    }
+    if (refreshGroups) {
+        requestUserGroups();
+    }
+
+    QMap<QString, QString> params;
+    params.insert(QStringLiteral("usergroup"), userGroupId);
+    params.insert(QStringLiteral("include_disabled"), QStringLiteral("true"));
+    if (!m_teamInfo.teamId().isEmpty()) {
+        params.insert(QStringLiteral("team_id"), m_teamInfo.teamId());
+    }
+    QNetworkReply *reply = executeGet(QStringLiteral("usergroups.users.list"), params);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, userGroupId] {
+        const QJsonObject result = getResult(reply);
+        reply->deleteLater();
+        if (result.value(QStringLiteral("ok")).toBool()) {
+            QStringList userIds;
+            const QJsonArray usersArr = result.value(QStringLiteral("users")).toArray();
+            userIds.reserve(usersArr.size());
+            for (const QJsonValue &val : usersArr) {
+                const QString uid = val.toString();
+                if (!uid.isEmpty()) {
+                    userIds.append(uid);
+                }
+            }
+            ChatsModel *chats = m_teamInfo.chats();
+            if (chats != nullptr) {
+                QMetaObject::invokeMethod(chats, [chats, userGroupId, userIds] {
+                    chats->setUserGroupUsers(userGroupId, userIds);
+                }, Qt::QueuedConnection);
+            }
+        }
+        emit userGroupDetailsLoaded(m_teamInfo.teamId(), userGroupId);
+    });
+
+    for (const QString &channelId : missingChannelIds) {
+        if (channelId.isEmpty()) {
+            continue;
+        }
+        QMap<QString, QString> infoParams;
+        infoParams.insert(QStringLiteral("channel"), channelId);
+        infoParams.insert(QStringLiteral("include_num_members"), QStringLiteral("true"));
+        QNetworkReply *chReply = executeGet(QStringLiteral("conversations.info"), infoParams);
+        connect(chReply, &QNetworkReply::finished, this, [this, chReply, channelId] {
+            const QJsonObject result = getResult(chReply);
+            chReply->deleteLater();
+            if (!result.value(QStringLiteral("ok")).toBool()) {
+                return;
+            }
+            const QJsonObject chObj = result.value(QStringLiteral("channel")).toObject();
+            const QString name = chObj.value(QStringLiteral("name")).toString();
+            if (name.isEmpty()) {
+                return;
+            }
+            const bool isPrivate = chObj.value(QStringLiteral("is_private")).toBool()
+                                   || chObj.value(QStringLiteral("is_group")).toBool();
+            const QString purpose = chObj.value(QStringLiteral("purpose")).toObject()
+                                         .value(QStringLiteral("value")).toString().trimmed();
+            const int memberCount = chObj.contains(QStringLiteral("num_members"))
+                                        ? chObj.value(QStringLiteral("num_members")).toInt(-1)
+                                        : -1;
+            ChatsModel *chats = m_teamInfo.chats();
+            if (chats != nullptr) {
+                QMetaObject::invokeMethod(chats, [chats, channelId, name, isPrivate, purpose, memberCount] {
+                    chats->setUserGroupChannelMeta(channelId, name, isPrivate, purpose, memberCount);
+                }, Qt::QueuedConnection);
+            }
+        });
+    }
 }
 
 void SlackTeamClient::requestUsersList(const QString& cursor, bool huddlesOnly)
@@ -1747,18 +1828,120 @@ void SlackTeamClient::requestUserInfo(SlackUser *user)
 
 void SlackTeamClient::updateUserInfo(SlackUser *user)
 {
-    QMap<QString, QString> params;
+    if (user == nullptr) {
+        return;
+    }
+    QVariantMap fields;
+    fields.insert(QStringLiteral("first_name"), user->firstName());
+    fields.insert(QStringLiteral("last_name"), user->lastName());
+    fields.insert(QStringLiteral("email"), user->email());
+    fields.insert(QStringLiteral("status_text"), user->status());
+    fields.insert(QStringLiteral("status_emoji"), user->statusEmoji());
+    updateUserProfile(fields);
+}
 
+void SlackTeamClient::updateUserProfile(const QVariantMap &profileFields)
+{
+    if (profileFields.isEmpty()) {
+        return;
+    }
     QJsonObject profile;
-    //TODO: to change this, app must have scope: users.profile.write
-    profile["first_name"] = user->firstName();
-    profile["last_name"] = user->lastName();
-    profile["email"] = user->email();
-    profile["status_text"] = user->status();
-    profile["status_emoji"] = user->statusEmoji();
-    params.insert(QStringLiteral("profile"), QJsonDocument(profile).toJson(QJsonDocument::Compact));
+    static const QStringList stringKeys = {
+        QStringLiteral("real_name"),
+        QStringLiteral("first_name"),
+        QStringLiteral("last_name"),
+        QStringLiteral("display_name"),
+        QStringLiteral("title"),
+        QStringLiteral("phone"),
+        QStringLiteral("pronouns"),
+        QStringLiteral("status_text"),
+        QStringLiteral("status_emoji")
+    };
+    for (const QString &key : stringKeys) {
+        if (profileFields.contains(key)) {
+            profile.insert(key, profileFields.value(key).toString());
+        }
+    }
+    if (profileFields.contains(QStringLiteral("status_expiration"))) {
+        profile.insert(QStringLiteral("status_expiration"),
+                       static_cast<qint64>(profileFields.value(QStringLiteral("status_expiration")).toLongLong()));
+    }
+
+    QMap<QString, QString> params;
+    params.insert(QStringLiteral("profile"), QString::fromUtf8(QJsonDocument(profile).toJson(QJsonDocument::Compact)));
     QNetworkReply *reply = executePost(QStringLiteral("users.profile.set"), params);
-    connect(reply, &QNetworkReply::finished, this, &SlackTeamClient::handleCommonReply);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, profileFields] {
+        QJsonObject result = getResult(reply);
+        reply->deleteLater();
+        if (!isError(result)) {
+            QPointer<SlackTeamClient> self(this);
+            QMetaObject::invokeMethod(qApp, [self, profileFields] {
+                if (!self) {
+                    return;
+                }
+                if (SlackUser *u = self->m_teamInfo.selfUser()) {
+                    if (profileFields.contains(QStringLiteral("status_text"))) {
+                        u->setStatus(profileFields.value(QStringLiteral("status_text")).toString());
+                    }
+                    if (profileFields.contains(QStringLiteral("status_emoji"))) {
+                        u->setStatusEmoji(profileFields.value(QStringLiteral("status_emoji")).toString());
+                    }
+                    if (profileFields.contains(QStringLiteral("real_name"))) {
+                        u->setFullName(profileFields.value(QStringLiteral("real_name")).toString());
+                    }
+                }
+            }, Qt::QueuedConnection);
+            if (!m_teamInfo.selfId().isEmpty()) {
+                requestUserInfoById(m_teamInfo.selfId());
+            }
+        }
+    });
+}
+
+void SlackTeamClient::updateUserStatus(const QString &statusText, const QString &statusEmoji, qint64 expiration)
+{
+    QVariantMap fields;
+    fields.insert(QStringLiteral("status_text"), statusText);
+    fields.insert(QStringLiteral("status_emoji"), statusEmoji);
+    fields.insert(QStringLiteral("status_expiration"), expiration);
+    updateUserProfile(fields);
+}
+
+void SlackTeamClient::requestUserPreferences()
+{
+    QNetworkReply *reply = executeGet(QStringLiteral("users.prefs.get"));
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        const QJsonObject result = getResult(reply);
+        reply->deleteLater();
+        if (result.value(QStringLiteral("ok")).toBool()) {
+            const QVariantMap prefs = result.value(QStringLiteral("prefs")).toObject().toVariantMap();
+            emit userPreferencesLoaded(m_teamInfo.teamId(), prefs, true);
+        } else {
+            emit userPreferencesLoaded(m_teamInfo.teamId(), QVariantMap(), false);
+        }
+    });
+}
+
+void SlackTeamClient::setUserPreference(const QString &key, const QVariant &value)
+{
+    if (key.isEmpty()) {
+        return;
+    }
+    QString serialized;
+    if (value.typeId() == QMetaType::Bool) {
+        serialized = value.toBool() ? QStringLiteral("true") : QStringLiteral("false");
+    } else {
+        serialized = value.toString();
+    }
+    QMap<QString, QString> params;
+    params.insert(QStringLiteral("name"), key);
+    params.insert(QStringLiteral("value"), serialized);
+    QNetworkReply *reply = executePost(QStringLiteral("users.prefs.set"), params);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, key, value] {
+        const QJsonObject result = getResult(reply);
+        reply->deleteLater();
+        emit userPreferenceUpdated(m_teamInfo.teamId(), key, value, result.value(QStringLiteral("ok")).toBool());
+    });
 }
 
 void SlackTeamClient::updateUserAvatar(const QString& filePath, int cropSide, int cropX, int cropY)
@@ -1974,6 +2157,60 @@ void SlackTeamClient::loadMessages(const QString& channelId, const QString& late
     connect(reply, &QNetworkReply::finished, this, &SlackTeamClient::handleLoadMessagesReply, Qt::QueuedConnection);
 }
 
+void SlackTeamClient::loadMessagesAround(const QString &channelId, const QString &targetTs)
+{
+    DEBUG_BLOCK(lcSlackTeamClient);
+    if (channelId.isEmpty() || targetTs.isEmpty()) {
+        return;
+    }
+    ChatsModel *chatsModel = teamInfo()->chats();
+    if (chatsModel == nullptr) {
+        return;
+    }
+    Chat *chat = chatsModel->chat(channelId);
+    if (chat == nullptr) {
+        qCWarning(lcSlackTeamClient) << __PRETTY_FUNCTION__ << "Chat for channel ID" << channelId << "not found";
+        return;
+    }
+
+    MessageListModel *mesgs = chatsModel->messages(channelId);
+    if (mesgs != nullptr && mesgs->rowForTimestamp(targetTs) >= 0) {
+        emit loadMessagesSuccess(m_teamInfo.teamId(), channelId);
+        return;
+    }
+
+    auto dispatchHistory = [this, &channelId](const QMap<QString, QString> &params,
+                                              const QString &loadKey,
+                                              bool isForwardSlice) {
+        if (m_loadingMessages.contains(loadKey)) {
+            return;
+        }
+        m_loadingMessages.insert(loadKey);
+        QNetworkReply *reply = executeGet(QStringLiteral("conversations.history"), params);
+        reply->setProperty("threadTs", QString());
+        reply->setProperty("channelId", channelId);
+        reply->setProperty("loadKey", loadKey);
+        reply->setProperty("isForwardSlice", isForwardSlice);
+        connect(reply, &QNetworkReply::finished, this, &SlackTeamClient::handleLoadMessagesReply, Qt::QueuedConnection);
+    };
+
+    // Fetch the target message itself plus 24 older context messages
+    QMap<QString, QString> beforeParams;
+    beforeParams.insert(QStringLiteral("channel"), channelId);
+    beforeParams.insert(QStringLiteral("latest"), targetTs);
+    beforeParams.insert(QStringLiteral("inclusive"), QStringLiteral("1"));
+    beforeParams.insert(QStringLiteral("limit"), QStringLiteral("25"));
+    dispatchHistory(beforeParams, channelId + QStringLiteral("|around_before|") + targetTs, false);
+
+    // Fetch up to 15 newer context messages right after the target message
+    QMap<QString, QString> afterParams;
+    afterParams.insert(QStringLiteral("channel"), channelId);
+    afterParams.insert(QStringLiteral("oldest"), targetTs);
+    afterParams.insert(QStringLiteral("inclusive"), QStringLiteral("0"));
+    afterParams.insert(QStringLiteral("limit"), QStringLiteral("15"));
+    dispatchHistory(afterParams, channelId + QStringLiteral("|around_after|") + targetTs, true);
+}
+
 void SlackTeamClient::handleLoadMessagesReply()
 {
     DEBUG_BLOCK(lcSlackTeamClient);
@@ -1993,7 +2230,8 @@ void SlackTeamClient::handleLoadMessagesReply()
     }
 
     QJsonArray messageList = data.value(QStringLiteral("messages")).toArray();
-    bool _hasMore = data.value(QStringLiteral("has_more")).toBool(false);
+    const bool isForwardSlice = reply->property("isForwardSlice").toBool();
+    bool _hasMore = isForwardSlice ? true : data.value(QStringLiteral("has_more")).toBool(false);
 
     QString channelId = reply->property("channelId").toString();
     QString threadTs = reply->property("threadTs").toString();

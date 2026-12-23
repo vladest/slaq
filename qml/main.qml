@@ -34,6 +34,8 @@ ApplicationWindow {
     property alias textViewer: textViewer
     property alias fileSend: fileSend
     property alias userDialog: userDialog
+    property alias profilePreferencesDialog: profilePreferencesDialog
+    property alias settingsDialog: settingsDialog
     property alias errorDialog: errorDialog
     property alias dndDialog: dndDialog
     property alias filesSharesList: filesSharesList
@@ -57,6 +59,30 @@ ApplicationWindow {
         }
         window.totalUnreadChannelMessages = total
         window.totalUnreadIMMessages = totalIm
+    }
+
+    function activateWorkspaceForJump(teamId, channel, messageTs, threadTs) {
+        for (let i = 0; i < teamsModel.count; i++) {
+            const team = teamsModel.get(i)
+            if (team && team.teamId === teamId) {
+                const loader = repeater.itemAt(i)
+                if (teamId !== navigationState.teamId) {
+                    slackClient.lastTeam = teamId
+                    teamsSwipe.indexToLoad = i
+                }
+                if (loader) {
+                    if (channel && loader.item === null) {
+                        loader.pendingJump = {
+                            channel: channel,
+                            messageTs: messageTs,
+                            threadTs: threadTs
+                        }
+                    }
+                    loader.active = true
+                }
+                break
+            }
+        }
     }
 
     Action {
@@ -98,6 +124,14 @@ ApplicationWindow {
         property int notificationDelaySeconds: 3
         property int channelListWidth: 200
         property int sidebarInactivityDays: 30
+        property int sidebarFilterMode: 1
+        property bool showSidebarHuddles: true
+        property bool showSidebarStarred: true
+        property bool showSidebarApps: true
+        property bool showUnreadActivityDot: true
+        property bool use24HourClock: true
+        property bool showTypingIndicators: true
+        property bool markAsReadImmediately: true
         property int profileHoverDelaySeconds: 2
         property bool cacheSlackImages: true
         // 0 = Inline player (QtMultimedia + yt-dlp), 1 = Floating WebView player
@@ -136,7 +170,8 @@ ApplicationWindow {
     }
 
     ErrorMessageDialog { id: errorDialog }
-    UserDialog { id: userDialog }
+    ProfileDrawer { id: userDialog }
+    ProfilePreferencesDialog { id: profilePreferencesDialog }
     SettingsDialog { id: settingsDialog }
     LoginDialog { id: loginDialog }
     AboutDialog { id: aboutDialog }
@@ -151,6 +186,10 @@ ApplicationWindow {
 
     SearchResultsList {
         id: searchResultsList
+    }
+
+    UserGroupDrawer {
+        id: userGroupDrawer
     }
 
     FilesSharesList {
@@ -180,6 +219,12 @@ ApplicationWindow {
         function onTeamLeft(teamId) {
             notifications.forgetTeam(teamId)
             teamsSwipe.indexToLoad = 0
+        }
+        function onMessageJumpRequested(teamId, channel, messageTs, threadTs) {
+            window.activateWorkspaceForJump(teamId, channel, messageTs, threadTs)
+        }
+        function onWorkspaceSwitchRequested(teamId) {
+            window.activateWorkspaceForJump(teamId, null, "", "")
         }
     }
 
@@ -236,7 +281,7 @@ ApplicationWindow {
                                 }
                                 Rectangle {
                                     color: "green"
-                                    visible: unreadChannelMessages > 0
+                                    visible: settings.showUnreadActivityDot && unreadChannelMessages > 0
                                     width: Theme.headerSize / 2
                                     height: Theme.headerSize / 2
                                     radius: width/2
@@ -250,7 +295,7 @@ ApplicationWindow {
                                 }
                                 Rectangle {
                                     color: "red"
-                                    visible: unreadIMMessages > 0
+                                    visible: settings.showUnreadActivityDot && unreadIMMessages > 0
                                     width: Theme.headerSize / 2
                                     height: Theme.headerSize / 2
                                     radius: width/2
@@ -330,10 +375,22 @@ ApplicationWindow {
                 Layout.alignment: Qt.AlignVCenter
                 Layout.leftMargin: 4
                 Layout.rightMargin: 4
-                placeholderText: qsTr("Search messages…")
-                onAccepted: {
-                    if (navigationState.teamId.length && text.trim().length)
-                        slackClient.searchMessages(navigationState.teamId, text)
+                scope: slackClient.searchScope
+                hasCurrentChannel: navigationState.currentChannelId.length > 0
+                historyModel: slackClient.searchHistory
+                onScopeSelected: function(newScope) {
+                    slackClient.searchScope = newScope
+                }
+                onSearchRequested: function(query, sc) {
+                    if (navigationState.teamId.length && query.trim().length) {
+                        slackClient.searchMessagesWithScope(navigationState.teamId, query, sc, navigationState.currentChannelId)
+                    }
+                }
+                onRemoveHistoryItem: function(query) {
+                    slackClient.removeSearchHistoryItem(query)
+                }
+                onClearHistoryRequested: {
+                    slackClient.clearSearchHistory()
                 }
             }
 
@@ -467,10 +524,18 @@ ApplicationWindow {
                 id: teamloader
                 active: false
                 asynchronous: true
+                property var pendingJump: null
                 sourceComponent: Team {
                     workspaceId: model.teamId
                     title: model.name
                     teamClient: slackClient.slackClient(model.teamId)
+                }
+                onLoaded: {
+                    if (pendingJump) {
+                        const jump = pendingJump
+                        pendingJump = null
+                        item.pageStack.loadChannelAndJump(jump.channel, jump.messageTs, jump.threadTs)
+                    }
                 }
                 SwipeView.onIsCurrentItemChanged: {
                     if (SwipeView.isCurrentItem && item !== null) {

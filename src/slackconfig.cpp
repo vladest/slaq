@@ -138,6 +138,20 @@ void SlackConfig::setTeams(const QStringList &teams)
     SlackSecurity::restrictFilePermissions(m_settings.fileName());
 }
 
+QStringList SlackConfig::searchHistory()
+{
+    QMutexLocker locker(&m_mutex);
+    return m_settings.value(QStringLiteral("searchHistory")).toStringList();
+}
+
+void SlackConfig::setSearchHistory(const QStringList &history)
+{
+    QMutexLocker locker(&m_mutex);
+    m_settings.setValue(QStringLiteral("searchHistory"), history);
+    m_settings.sync();
+    SlackSecurity::restrictFilePermissions(m_settings.fileName());
+}
+
 QString SlackConfig::accessToken(const QString &teamId)
 {
     QMutexLocker locker(&m_mutex);

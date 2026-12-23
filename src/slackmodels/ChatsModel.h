@@ -87,8 +87,16 @@ public:
 
     void setStarredConversations(const QSet<QString> &ids);
     QStringList getChatIds() const;
-    QString userGroupName(const QString &id) const { return m_userGroups.value(id); }
+    Q_INVOKABLE QString userGroupName(const QString &id) const;
+    Q_INVOKABLE QString userGroupHandle(const QString &id) const;
+    Q_INVOKABLE QVariantMap userGroupDetails(const QString &id);
+    bool hasUserGroup(const QString &id) const { return m_userGroups.contains(id); }
+    QStringList userGroupChannelIds(const QString &id) const;
+    bool hasUserGroupChannelMeta(const QString &channelId) const { return m_userGroupChannelMeta.contains(channelId); }
     void setUserGroups(const QJsonArray &groups);
+    void setUserGroupUsers(const QString &groupId, const QStringList &userIds);
+    void setUserGroupChannelMeta(const QString &channelId, const QString &name,
+                                 bool isPrivate, const QString &purpose, int memberCount);
 
 signals:
     void userGroupsChanged();
@@ -104,8 +112,40 @@ private:
     void rebuildRowIndex();
 
 private:
+    struct UserGroupInfo {
+        QString id;
+        QString name;
+        QString handle;
+        QString description;
+        QStringList userIds;
+        QStringList channelIds;
+        int userCount { 0 };
+        bool disabled { false };
+
+        bool operator==(const UserGroupInfo &other) const {
+            return id == other.id && name == other.name && handle == other.handle
+                   && description == other.description && userIds == other.userIds
+                   && channelIds == other.channelIds && userCount == other.userCount
+                   && disabled == other.disabled;
+        }
+        bool operator!=(const UserGroupInfo &other) const { return !(*this == other); }
+    };
+    struct UserGroupChannelMeta {
+        QString name;
+        QString purpose;
+        bool isPrivate { false };
+        int memberCount { -1 };
+
+        bool operator==(const UserGroupChannelMeta &other) const {
+            return name == other.name && purpose == other.purpose
+                   && isPrivate == other.isPrivate && memberCount == other.memberCount;
+        }
+        bool operator!=(const UserGroupChannelMeta &other) const { return !(*this == other); }
+    };
+
     QSet<QString> m_starred;
-    QHash<QString, QString> m_userGroups;
+    QHash<QString, UserGroupInfo> m_userGroups;
+    QHash<QString, UserGroupChannelMeta> m_userGroupChannelMeta;
     QMap<QString, Chat*> m_chats;
     QStringList m_chatIds;
     QHash<QString, int> m_rowById;

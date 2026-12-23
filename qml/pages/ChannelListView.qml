@@ -12,7 +12,7 @@ ListView {
     id: listView
 
     required property bool searching
-    readonly property double cutoff: settings.sidebarInactivityDays > 0 && !searching
+    readonly property double cutoff: settings.sidebarFilterMode === 1 && settings.sidebarInactivityDays > 0 && !searching
                                      ? navigationState.currentTime.getTime() / 1000 - settings.sidebarInactivityDays * 86400 : 0
     property var expandedSections: ({})
     property var inactiveCounts: ({})
