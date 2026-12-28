@@ -60,7 +60,7 @@ Column {
         HoverHandler {
             id: cardHover
             enabled: card.clickableCard
-            cursorShape: card.clickableCard ? Qt.PointingHandCursor : Qt.ArrowCursor
+            cursorShape: Qt.PointingHandCursor
         }
 
         TapHandler {
@@ -149,7 +149,7 @@ Column {
                     HoverHandler {
                         id: titleHover
                         enabled: attachRoot.hasCardLink
-                        cursorShape: attachRoot.hasCardLink ? Qt.PointingHandCursor : Qt.ArrowCursor
+                        cursorShape: Qt.PointingHandCursor
                     }
 
                     TapHandler {

@@ -805,20 +805,38 @@ void SlackText::mouseUngrabEvent()
     setKeepMouseGrab(false);
 }
 
-void SlackText::hoverEnterEvent(QHoverEvent *event)
-{
-    //qDebug() << __PRETTY_FUNCTION__ << event->pos();
-    QQuickLabel::hoverEnterEvent(event);
-}
-
-void SlackText::hoverMoveEvent(QHoverEvent *event)
+void SlackText::updateCursor()
 {
     Q_D(SlackText);
-    //qDebug() << __PRETTY_FUNCTION__ << event->pos();
-    //
+    if (!d->m_linkHovered.isEmpty()) {
+        setCursor(Qt::PointingHandCursor);
+    } else if (d->selectByMouse) {
+        setCursor(Qt::IBeamCursor);
+    } else {
+        unsetCursor();
+    }
+}
+
+void SlackText::clearHoverState()
+{
+    Q_D(SlackText);
+    if (!d->m_linkHovered.isEmpty()) {
+        d->m_linkHovered.clear();
+        emit linkHovered(d->m_linkHovered, 0, 0);
+    }
+    if (!d->m_imageHovered.isEmpty()) {
+        d->m_imageHovered.clear();
+        emit imageHovered(d->m_imageHovered, 0, 0);
+    }
+    updateCursor();
+}
+
+void SlackText::updateHoverAt(const QPointF &pos)
+{
+    Q_D(SlackText);
     QString link;
     QString imglink;
-    QPointF translatedMousePos = event->position();
+    QPointF translatedMousePos = pos;
     translatedMousePos.rx() -= leftPadding();
     translatedMousePos.ry() -= topPadding() + alignedY(d->m_tp->layedOutTextRect.height() + d->m_tp->lineHeightOffset(),
                                                        d->m_tp->availableHeight(), d->m_tp->vAlign);
@@ -829,36 +847,42 @@ void SlackText::hoverMoveEvent(QHoverEvent *event)
         imglink = d->m_tp->extra->doc->documentLayout()->imageAt(translatedMousePos);
     }
     if (link != d->m_linkHovered) {
-        //qDebug() << link << d->m_linkHovered;
         d->m_linkHovered = link;
         emit linkHovered(link, translatedMousePos.x(), translatedMousePos.y());
-        if (link.isEmpty()) {
-            qApp->restoreOverrideCursor();
-        } else {
-            qApp->setOverrideCursor(QCursor(Qt::PointingHandCursor));
-        }
+        updateCursor();
     }
     if (imglink != d->m_imageHovered) {
         d->m_imageHovered = imglink;
         emit imageHovered(imglink, translatedMousePos.x(), translatedMousePos.y());
     }
+}
+
+void SlackText::hoverEnterEvent(QHoverEvent *event)
+{
+    updateHoverAt(event->position());
+    QQuickLabel::hoverEnterEvent(event);
+}
+
+void SlackText::hoverMoveEvent(QHoverEvent *event)
+{
+    updateHoverAt(event->position());
     QQuickLabel::hoverMoveEvent(event);
 }
 
 void SlackText::hoverLeaveEvent(QHoverEvent *event)
 {
-    Q_D(SlackText);
     QQuickLabel::hoverLeaveEvent(event);
-    const bool hadLink = !d->m_linkHovered.isEmpty();
-    if (hadLink) {
-        d->m_linkHovered.clear();
-        emit linkHovered(d->m_linkHovered, 0, 0);
-        qApp->restoreOverrideCursor();
+    clearHoverState();
+}
+
+void SlackText::itemChange(ItemChange change, const ItemChangeData &value)
+{
+    if ((change == ItemVisibleHasChanged && !value.boolValue)
+        || (change == ItemEnabledHasChanged && !value.boolValue)
+        || (change == ItemSceneChange && value.window == nullptr)) {
+        clearHoverState();
     }
-    if (!d->m_imageHovered.isEmpty()) {
-        d->m_imageHovered.clear();
-        emit imageHovered(d->m_imageHovered, 0, 0);
-    }
+    QQuickLabel::itemChange(change, value);
 }
 
 /**
@@ -993,14 +1017,12 @@ void SlackText::setSelectByMouse(bool on)
     Q_D(SlackText);
     if (d->selectByMouse != on) {
         d->selectByMouse = on;
-        if (on) {
-            setCursor(Qt::IBeamCursor);
-        } else {
-            unsetCursor();
+        if (!on) {
             d->selectPressed = false;
             setKeepMouseGrab(false);
             d->deselect();
         }
+        updateCursor();
         emit selectByMouseChanged(on);
     }
 }
@@ -1044,6 +1066,9 @@ QString SlackText::text() const
 void SlackText::setText(const QString &txt)
 {
     Q_D(SlackText);
+    if (!d->m_linkHovered.isEmpty() || !d->m_imageHovered.isEmpty()) {
+        clearHoverState();
+    }
     //preprocess text to replace CRs and spaces for frames, otherwize wordwarp not working
     m_sourceText = txt;
     QString _txt = preProcessText(txt);

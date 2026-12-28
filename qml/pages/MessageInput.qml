@@ -1426,7 +1426,8 @@ ColumnLayout {
                             onClicked: handleSendMessage()
 
                             HoverHandler {
-                                cursorShape: sendBtn.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                enabled: sendBtn.enabled
+                                cursorShape: Qt.PointingHandCursor
                             }
 
                             background: Item {}

@@ -25,7 +25,8 @@ AbstractButton {
     ToolTip.text: tooltipText
 
     HoverHandler {
-        cursorShape: control.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+        enabled: control.enabled
+        cursorShape: Qt.PointingHandCursor
     }
 
     background: Rectangle {

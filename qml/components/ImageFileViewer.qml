@@ -50,7 +50,7 @@ Item {
     }
 
     function hovered(mouseArea) {
-        mouseArea.cursorShape = imageItem.expanded ? Qt.ArrowCursor : Qt.WhatsThisCursor
+        mouseArea.cursorShape = mouseArea.containsMouse ? Qt.PointingHandCursor : Qt.ArrowCursor
         fader.visible = mouseArea.containsMouse
     }
 }

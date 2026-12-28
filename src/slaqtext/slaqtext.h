@@ -130,8 +130,12 @@ protected:
     void hoverMoveEvent(QHoverEvent *event) override;
     void hoverLeaveEvent(QHoverEvent *event) override;
     void keyPressEvent(QKeyEvent *ev) override;
+    void itemChange(ItemChange change, const ItemChangeData &value) override;
 
 private:
+    void updateHoverAt(const QPointF &pos);
+    void clearHoverState();
+    void updateCursor();
     void invalidateFontCaches();
     void insertImage(QTextCursor &cursor, const QString &url, const QImage &img);
     bool markupUpdate(const QString &markupQuote, const QStringList &markupEndQuote,
