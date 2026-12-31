@@ -81,6 +81,7 @@ ImagesCache::ImagesCache(QObject *parent) : QObject(parent)
                                                            QStringLiteral(""), true ));
     QSettings settings;
     m_cacheSlackImages = settings.value(QStringLiteral("cacheSlackImages"), true).toBool();
+    m_qnam.setTransferTimeout(15000);
     QThread *thread = QThread::create([this]{
         parseSlackJson();
     });

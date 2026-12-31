@@ -27,6 +27,7 @@ SlackClientThreadSpawner::SlackClientThreadSpawner(QObject *parent) :
                                 QStringLiteral("qrc:/icons/filetypes/") + ftFile.fileName());
     }
     m_oauthManager = new SlackOAuthManager(&m_qnam, this);
+    m_qnam.setTransferTimeout(15000);
     connect(m_oauthManager, &SlackOAuthManager::authenticated,
             this, &SlackClientThreadSpawner::onOAuthAuthenticated);
     connect(m_oauthManager, &SlackOAuthManager::authenticationFailed,
@@ -1210,8 +1211,8 @@ void SlackClientThreadSpawner::clearSettingsAndRestartApp(bool clear)
         s.clear();
     }
     s.sync();
+    qApp->setProperty("slaqRestartRequested", true);
     qApp->quit();
-    QProcess::startDetached(qApp->arguments()[0], qApp->arguments());
 }
 
 void SlackClientThreadSpawner::showError(const QString &errorDomain, const QString &errorMessage,
@@ -1484,7 +1485,8 @@ void SlackClientThreadSpawner::reconnectClient()
         clients = m_knownTeams.values();
     }
     for (SlackTeamClient* _slackClient : clients) {
-        QMetaObject::invokeMethod(_slackClient, "reconnectClient", Qt::QueuedConnection);
+        QMetaObject::invokeMethod(_slackClient, "reconnectClient", Qt::QueuedConnection,
+                                  Q_ARG(bool, true));
     }
 }
 

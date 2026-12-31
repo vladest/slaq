@@ -214,7 +214,7 @@ private slots:
      * Handles all RTM messages for Slack Team
      */
     void handleStreamMessage(const QJsonObject& message);
-    void reconnectClient();
+    void reconnectClient(bool force = false);
     void handleTeamInfoReply();
     void handleTeamEmojisReply();
     void handleSearchMessagesReply();
@@ -279,12 +279,14 @@ private:
     QString markMethod(ChatsModel::ChatType type);
     void addTeamEmoji(const QString &name, const QString &url);
     void requestDnDInfo(const QString &userId);
+    void scheduleReconnect();
 
 private:
     QPointer<QNetworkAccessManager> networkAccessManager;
     QPointer<SlackConfig> config;
     QPointer<SlackStream> stream;
     QPointer<QTimer> reconnectTimer;
+    int m_reconnectAttempt { 0 };
 
     bool m_networkAccessible { true };
 

@@ -42,8 +42,10 @@ public slots:
 private:
     QPointer<QWebSocket> webSocket;
     QPointer<QTimer> checkTimer;
+    QPointer<QTimer> connectTimer;
 
-    bool m_isConnected;
-    int m_lastMessageId;
+    bool m_isConnected { false };
+    bool m_awaitingPong { false };
+    int m_lastMessageId { 0 };
 };
 

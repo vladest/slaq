@@ -83,7 +83,7 @@ SlackTeamClient::~SlackTeamClient() {
     if (auto *netInfo = QNetworkInformation::instance()) {
         disconnect(netInfo, &QNetworkInformation::reachabilityChanged, this, &SlackTeamClient::handleNetworkReachabilityChanged);
     }
-    disconnect(reconnectTimer.data(), &QTimer::timeout, this, &SlackTeamClient::reconnectClient);
+    disconnect(reconnectTimer.data(), &QTimer::timeout, this, nullptr);
 
     disconnect(stream.data(), &SlackStream::connected, this, &SlackTeamClient::handleStreamStart);
     disconnect(stream.data(), &SlackStream::disconnected, this, &SlackTeamClient::handleStreamEnd);
@@ -110,16 +110,18 @@ static QString starConversationId(const QJsonObject &item)
 void SlackTeamClient::startConnections()
 {
     networkAccessManager = new QNetworkAccessManager(this);
+    networkAccessManager->setTransferTimeout(15000);
 
     stream = new SlackStream(this);
     reconnectTimer = new QTimer(this);
+    reconnectTimer->setSingleShot(true);
     if (QNetworkInformation::loadDefaultBackend()) {
         if (auto *netInfo = QNetworkInformation::instance()) {
             m_networkAccessible = (netInfo->reachability() != QNetworkInformation::Reachability::Disconnected);
             connect(netInfo, &QNetworkInformation::reachabilityChanged, this, &SlackTeamClient::handleNetworkReachabilityChanged);
         }
     }
-    connect(reconnectTimer.data(), &QTimer::timeout, this, &SlackTeamClient::reconnectClient);
+    connect(reconnectTimer.data(), &QTimer::timeout, this, [this] { reconnectClient(false); });
 
     connect(stream.data(), &SlackStream::connected, this, &SlackTeamClient::handleStreamStart);
     connect(stream.data(), &SlackStream::disconnected, this, &SlackTeamClient::handleStreamEnd);
@@ -175,30 +177,62 @@ void SlackTeamClient::handleNetworkReachabilityChanged(QNetworkInformation::Reac
     DEBUG_BLOCK(lcSlackTeamClient)
 
     qCDebug(lcSlackTeamClient) << "Network reachability changed" << reachability;
+    const bool wasAccessible = m_networkAccessible;
     m_networkAccessible = (reachability != QNetworkInformation::Reachability::Disconnected);
+
+    if (networkAccessManager) {
+        networkAccessManager->clearConnectionCache();
+    }
 
     if (m_networkAccessible) {
         emit networkOn(m_teamInfo.teamId());
+        if (!wasAccessible || m_state == ClientStates::DISCONNECTED) {
+            m_reconnectAttempt = 0;
+            reconnectClient(true);
+        }
     } else {
+        reconnectTimer->stop();
+        if (stream && stream->isConnected()) {
+            stream->stopStream();
+        }
         setState(ClientStates::DISCONNECTED);
         emit networkOff(m_teamInfo.teamId());
     }
 }
 
-void SlackTeamClient::reconnectClient()
+void SlackTeamClient::scheduleReconnect()
+{
+    if (!m_networkAccessible || !reconnectTimer) {
+        return;
+    }
+    static constexpr int kBackoffMs[] = { 2000, 5000, 10000, 20000, 30000 };
+    const int idx = qBound(0, m_reconnectAttempt, static_cast<int>(std::size(kBackoffMs)) - 1);
+    const int delayMs = kBackoffMs[idx];
+    ++m_reconnectAttempt;
+    qCDebug(lcSlackTeamClient) << "Scheduling reconnect in" << delayMs << "ms (attempt" << m_reconnectAttempt << ")";
+    reconnectTimer->start(delayMs);
+}
+
+void SlackTeamClient::reconnectClient(bool force)
 {
     DEBUG_BLOCK(lcSlackTeamClient);
 
-    if (m_state != ClientStates::DISCONNECTED) {
+    if (!force && m_state != ClientStates::DISCONNECTED) {
         return;
+    }
+
+    reconnectTimer->stop();
+    if (networkAccessManager) {
+        networkAccessManager->clearConnectionCache();
+    }
+    if (force && stream && stream->isConnected()) {
+        stream->stopStream();
     }
 
     qCDebug(lcSlackTeamClient) << "Reconnecting";
     setState(ClientStates::RECONNECTING);
     emit reconnecting(m_teamInfo.teamId());
     startClient();
-    //load messages was missed since disconnection
-    m_teamInfo.chats()->requestMissedMessages(m_teamInfo.lastChannel());
 }
 
 void SlackTeamClient::handleStreamStart()
@@ -206,10 +240,20 @@ void SlackTeamClient::handleStreamStart()
     DEBUG_BLOCK(lcSlackTeamClient)
 
     qCDebug(lcSlackTeamClient) << "Stream started";
+    m_reconnectAttempt = 0;
+    if (reconnectTimer) {
+        reconnectTimer->stop();
+    }
     setState(ClientStates::CONNECTED);
     if (m_status == INITED) {
         requestClientCounts();
         requestUsersList({}, true);
+        if (ChatsModel *chats = m_teamInfo.chats()) {
+            const QString lastCh = m_teamInfo.lastChannel();
+            QMetaObject::invokeMethod(chats, [chats, lastCh] {
+                chats->requestMissedMessages(lastCh);
+            }, Qt::QueuedConnection);
+        }
     }
     emit connected(m_teamInfo.teamId());
 }
@@ -225,10 +269,12 @@ void SlackTeamClient::handleStreamEnd(){
     }
     emit huddlesChanged(m_teamInfo.teamId());
     qCDebug(lcSlackTeamClient) << "Stream ended";
+    if (networkAccessManager) {
+        networkAccessManager->clearConnectionCache();
+    }
     setState(ClientStates::DISCONNECTED);
     emit reconnecting(m_teamInfo.teamId());
-    reconnectTimer->setSingleShot(true);
-    reconnectTimer->start(10000);
+    scheduleReconnect();
 }
 
 void SlackTeamClient::handleStreamMessage(const QJsonObject& message)
@@ -1021,6 +1067,7 @@ QNetworkReply *SlackTeamClient::executePostWithFile(const QString& method, const
 
     QUrl url(QStringLiteral("https://slack.com/api/") + method);
     QNetworkRequest request(url);
+    request.setTransferTimeout(120000);
     applyAuthHeaders(request);
 
     qCDebug(lcSlackTeamClient) << "POST" << url << dataParts;
@@ -1243,6 +1290,7 @@ void SlackTeamClient::handleStartReply()
         qCDebug(lcSlackTeamClient) << "Start result error";
         setState(ClientStates::DISCONNECTED);
         emit disconnected(m_teamInfo.teamId());
+        scheduleReconnect();
 
         if (data.isEmpty()) {
             emit initFail(m_teamInfo.teamId(), tr("No data received from server"));
@@ -2992,6 +3040,7 @@ void SlackTeamClient::postFile(const QString& channelId, const QString& filePath
         }
 
         QNetworkRequest uploadReq(uploadUrl);
+        uploadReq.setTransferTimeout(120000);
         uploadReq.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::SameOriginRedirectPolicy);
         uploadReq.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/octet-stream"));
         uploadReq.setHeader(QNetworkRequest::ContentLengthHeader, file->size());
